@@ -12,7 +12,7 @@
   "library_contract_sha256": "f70605d53cf6eb4fffd03252ff5f0ba0a7973c6219e45273e328efb0952d262d",
   "library_store_sha256": "279d8bcef2d349b3c43f9d54ce7df4d7108f9ba84f6a087f9dd894297c5674dd",
   "library_api_sha256": "d081170f3a6a2b9d634cdfe5aa2def1ce82a247d33bbf24525fb94e791988a62",
-  "delegation_sha256": "7b7ee2b84c69ab04db1ffc25231572cce1bfe9e9c186e213ce406b03b8cec11c",
+  "delegation_sha256": "4fab13dfd54f72950a2d923b8381fb4e5b7c70ad0047914fad196952a49501be",
   "identity_store_sha256": "0edc0297b3dd910df51b13824e61c8705d321a4e6580361bf7f0ee80e963b609",
   "evaluator_sources": {
     "library_evaluator": "9ba001409e71ee0a251abcbd8350380d7aff0f9c7de0bec043ca4d2222d47227",
@@ -42,5 +42,6 @@
   "routing_delivery_sha256": "da017ffbd49a32275266e2ea4a46ef96039810dff885a0a0eefa772f13976285",
   "case_mutations_sha256": "ac25b55553e884cb1f6eda01c7b8db1fb68da4b70c4b665813c80d110793e9f9",
   "case_tuning_sha256": "ffcf24bc10b443ab1695914decd8540e9b4aa4f3bcb26c229c899a74fce81be6",
-  "case_extensions_sha256": "82717577122d2ca70a7f57af7ebda00cb354186033764d7d72efb4a18ddedce9"
+  "case_extensions_sha256": "82717577122d2ca70a7f57af7ebda00cb354186033764d7d72efb4a18ddedce9",
+  "source_metrics_sha256": "f0937b1a62362222721b284d43be31d6c86fefe590c107dc2d0827b1cb0f56f9"
 }

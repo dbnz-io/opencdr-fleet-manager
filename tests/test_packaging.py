@@ -74,6 +74,7 @@ def test_case_contract_store_and_routes_are_pinned_and_match_core():
         "library_contract",
         "library_store",
         "library_api",
+        "source_metrics",
         "library_quality",
         "library_imports",
         "delegation",

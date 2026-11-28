@@ -257,3 +257,31 @@ def test_inventory_revision_conflict_preserves_last_complete_snapshot(store, age
     assert after["snapshot_generation"] == before
     assert after["configuration_state"] == "failed"
     assert after["error_code"] == "configuration_changed_during_collection"
+
+
+def test_source_metrics_refresh_even_when_configuration_is_reused(store, agent_record, report):
+    from test_source_metrics import sample
+
+    report["capabilities"]["source_metrics"] = "1.0.0"
+    report["configuration"] = {"supported": True, "generation": "fixed", "writing": False}
+    payload = sample()
+    payload["deployment"] = report["deployment"]
+
+    class SourceAgent(FakeAgent):
+        def get(self, path):
+            if path == "/sources/summary":
+                self.requests += 1
+                return payload
+            return super().get(path)
+
+    def make(*args, **kwargs):
+        return SourceAgent(*args, **kwargs, report=report)
+
+    assert poll(store, message(), make) == "published"
+    assert "source_summary" not in store.view_status(agent_record)["observation"]
+    payload["rows"][0]["count"] = 12
+    from opencdr_fleet._contracts.source_metrics import source_totals
+
+    payload["sources"] = source_totals(payload["rows"], payload["configured"])
+    poll(store, message(int(time.time() * 1000) + 1), make)
+    assert store.get_status("account-a")["source_summary"]["rows"][0]["count"] == 12

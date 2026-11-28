@@ -40,6 +40,7 @@ def main():
         "library_contract",
         "library_store",
         "library_api",
+        "source_metrics",
         "library_quality",
         "library_imports",
         "delegation",

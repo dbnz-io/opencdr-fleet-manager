@@ -11,6 +11,33 @@ info:
 security:
 - awsSigV4: []
 paths:
+  /v1/agents/{agent_id}/sources/summary:
+    get:
+      summary: Read seven UTC days of source inventory and KPI lower bounds
+      description: Read-only metadata. No raw telemetry, mapping changes or rule activation. Missing counters
+        are null, never inferred zero. Correlations use primary-source attribution. See docs/source-inventory.md.
+        Reads the cached polling snapshot; never fans out to member APIs. Stale snapshots are marked.
+      security:
+      - awsSigV4: []
+      responses:
+        '200':
+          description: Source inventory and explicitly qualified counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceSummary'
+        '400':
+          description: Query parameters are not supported
+        '403':
+          description: IAM or delegated account scope denied
+        '503':
+          description: Metrics not installed or no cached snapshot
+    parameters:
+    - name: agent_id
+      in: path
+      required: true
+      schema:
+        type: string
   /v1/library/{proxy}:
     parameters:
     - name: proxy
@@ -5270,6 +5297,201 @@ components:
       name: Authorization
       x-amazon-apigateway-authtype: awsSigv4
   schemas:
+    SourceSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - schema_version
+      - deployment
+      - observed_at
+      - from_day
+      - through_day
+      - sources
+      - rows
+      - configured
+      - query_complete
+      - inventory_complete
+      - count_quality
+      - history_complete
+      - correlation_attribution
+      - time_basis
+      - agent_id
+      - stale
+      - collected_at
+      properties:
+        schema_version:
+          type: string
+          enum:
+          - 1.0.0
+        deployment:
+          type: object
+          required:
+          - account_id
+          - home_region
+          - stage
+          properties:
+            account_id:
+              type: string
+            home_region:
+              type: string
+            stage:
+              type: string
+        observed_at:
+          type: string
+          format: date-time
+        from_day:
+          type: string
+          format: date
+        through_day:
+          type: string
+          format: date
+        sources:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - source
+            - account_id
+            - region
+            - configuration_state
+            - events_received
+            - signals_created
+            - correlation_detections
+            - correlation_rules_fired
+            - latest_activity_day
+            - rule_field_coverage
+            properties:
+              source:
+                type: string
+              account_id:
+                type: string
+              region:
+                type: string
+              configuration_state:
+                type: string
+                enum:
+                - declared_subscription
+                - enabled
+                - disabled
+                - not_reported
+              events_received:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                nullable: true
+              signals_created:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                nullable: true
+              correlation_detections:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                nullable: true
+              correlation_rules_fired:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                nullable: true
+              latest_activity_day:
+                type: string
+                format: date
+                nullable: true
+              rule_field_coverage:
+                type: string
+                enum:
+                - unknown
+        rows:
+          type: array
+          maxItems: 700
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - source
+            - account_id
+            - region
+            - kind
+            - rule_id
+            - day
+            - count
+            properties:
+              source:
+                type: string
+              account_id:
+                type: string
+              region:
+                type: string
+              kind:
+                type: string
+                enum:
+                - events
+                - signals
+                - correlations
+              rule_id:
+                type: string
+              day:
+                type: string
+                format: date
+              count:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                nullable: false
+        configured:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - source
+            - account_id
+            - region
+            - state
+            properties:
+              source:
+                type: string
+              account_id:
+                type: string
+              region:
+                type: string
+              state:
+                type: string
+                enum:
+                - declared_subscription
+                - enabled
+                - disabled
+        query_complete:
+          type: boolean
+        inventory_complete:
+          type: boolean
+        count_quality:
+          type: string
+          enum:
+          - lower_bound
+        history_complete:
+          type: boolean
+          enum:
+          - false
+        correlation_attribution:
+          type: string
+          enum:
+          - primary_source
+        time_basis:
+          type: string
+          enum:
+          - native_event_time_integration_job_time_detection_creation_time
+        agent_id:
+          type: string
+        stale:
+          type: boolean
+        collected_at:
+          type: string
+          format: date-time
+          nullable: true
     Registration:
       type: object
       additionalProperties: false

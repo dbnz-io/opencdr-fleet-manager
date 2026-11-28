@@ -141,6 +141,24 @@ def poll(store, message: dict, agent_factory=Agent) -> str:
             status_verified_at=now_iso(),
             health="degraded",
         )
+        # Refresh independently of configuration reuse. Older agents stay supported;
+        # source failure never promotes a previous snapshot to fresh.
+        if report.get("capabilities", {}).get("source_metrics") == "1.0.0":
+            try:
+                from .source_metrics import validate_summary
+
+                source_summary = validate_summary(agent.get("/sources/summary"), item)
+                state.update(
+                    source_summary=source_summary,
+                    source_summary_verified_at=now_iso(),
+                    source_summary_error=None,
+                    source_summary_registration_rev=rev,
+                )
+            except Exception:
+                state["source_summary_error"] = "collection_failed"
+        else:
+            state.pop("source_summary", None)
+            state["source_summary_error"] = "unsupported"
         revision = report.get("configuration", {})
         core_generation = revision.get("generation") if revision.get("supported") else None
         if core_generation is None:
