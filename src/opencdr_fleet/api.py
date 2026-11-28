@@ -401,6 +401,7 @@ def dispatch(event, store):
             "capabilities": {
                 "iam_management": True,
                 "configuration_flags": "1.0.0",
+                "source_metrics": "1.0.0",
                 "case_extensions": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
                 "case_merge": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
                 "case_tuning": "1.0.0"
@@ -497,6 +498,12 @@ def dispatch(event, store):
                 raise FleetError("agent_disabled", 409)
             store.enqueue(record)
             return 202, {"agent_id": name, "status": "queued"}
+        if path == root + "/sources/summary" and method == "GET":
+            from .source_metrics import cached_summary
+
+            if query:
+                raise FleetError("invalid_source_query")
+            return 200, cached_summary(store, record)
         if path == root + "/configuration" and method == "GET":
             result = store.configuration(
                 name, page_size(query.get("limit")), query.get("next_token"), query.get("kind")

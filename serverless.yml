@@ -272,6 +272,7 @@ functions:
       - http: {path: 'v1/agents/{agent_id}/detections/handoff', method: get, authorizer: aws_iam}
       - http: {path: 'v1/agents/{agent_id}/detections/handoff', method: post, authorizer: aws_iam}
       - http: {path: 'v1/agents/{agent_id}/configuration', method: get, authorizer: aws_iam}
+      - http: {path: 'v1/agents/{agent_id}/sources/summary', method: get, authorizer: aws_iam}
       - http: {path: 'v1/agents/{agent_id}/api/{proxy+}', method: any, authorizer: aws_iam}
       - http: {path: v1/fleet/read, method: post, authorizer: aws_iam}
       - http: {path: v1/fleet/invoke, method: post, authorizer: aws_iam}

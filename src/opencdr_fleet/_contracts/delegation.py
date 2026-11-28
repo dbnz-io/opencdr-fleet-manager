@@ -67,8 +67,8 @@ def operation_permission(method, path):
         if method == "POST":
             return "triage"
     if method == "GET" and (
-        path == "/configuration/inventory"
-        or re.fullmatch(r"/agents/[A-Za-z0-9_-]{1,80}(?:/configuration|/detections/status)?", path)
+        path in {"/configuration/inventory", "/sources/summary"}
+        or re.fullmatch(r"/agents/[A-Za-z0-9_-]{1,80}(?:/configuration|/detections/status|/sources/summary)?", path)
     ):
         return "read"
     if method == "POST" and re.fullmatch(r"/cases/[a-f0-9]{32}/tuning-draft", path):
@@ -311,7 +311,7 @@ def scope_operation(authority, operation, *, core_scope=None):
     if core_scope is not None and core_scope not in authority.agents:
         fail("delegation_account_scope_denied")
     inventory = re.fullmatch(
-        r"/agents/([A-Za-z0-9_-]{1,80})(?:/configuration|/detections/status)?", path
+        r"/agents/([A-Za-z0-9_-]{1,80})(?:/configuration|/detections/status|/sources/summary)?", path
     )
     if inventory and inventory[1] not in authority.agents:
         fail("delegation_account_scope_denied")

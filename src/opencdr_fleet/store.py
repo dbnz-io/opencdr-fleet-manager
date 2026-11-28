@@ -307,7 +307,8 @@ class Store:
         same_revision = state.get("registration_rev") == item["rev"]
         return {
             "agent": public_registration(item),
-            "observation": state or None,
+            # KPI detail has a separate scoped endpoint; keep registry reads small.
+            "observation": {k: v for k, v in state.items() if k != "source_summary"} or None,
             "detections": Detections(self).status(item)
             if installed()
             else {

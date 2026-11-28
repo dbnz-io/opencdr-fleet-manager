@@ -42,6 +42,7 @@ def route(method: str, path: str) -> None:
         "GET": [
             r"/reviews/[a-f0-9]{32}(?:/execution|/verification)?",
             r"/detections/storage",
+            r"/sources/summary",
             r"/configuration/(ownership|flags)",
             r"/detections/outcomes(?:/history)?",
             r"/detections/recoveries/[A-Za-z0-9_-]{1,80}",
