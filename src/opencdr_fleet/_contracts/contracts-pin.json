@@ -12,7 +12,7 @@
   "library_contract_sha256": "f70605d53cf6eb4fffd03252ff5f0ba0a7973c6219e45273e328efb0952d262d",
   "library_store_sha256": "279d8bcef2d349b3c43f9d54ce7df4d7108f9ba84f6a087f9dd894297c5674dd",
   "library_api_sha256": "d081170f3a6a2b9d634cdfe5aa2def1ce82a247d33bbf24525fb94e791988a62",
-  "delegation_sha256": "d3bf1b1055e1c8726fc32782eafd9ebfebf1c0cc47229b27da89ceae7634910c",
+  "delegation_sha256": "4fab13dfd54f72950a2d923b8381fb4e5b7c70ad0047914fad196952a49501be",
   "identity_store_sha256": "0edc0297b3dd910df51b13824e61c8705d321a4e6580361bf7f0ee80e963b609",
   "evaluator_sources": {
     "library_evaluator": "9ba001409e71ee0a251abcbd8350380d7aff0f9c7de0bec043ca4d2222d47227",
