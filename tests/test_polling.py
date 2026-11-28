@@ -260,7 +260,7 @@ def test_inventory_revision_conflict_preserves_last_complete_snapshot(store, age
 
 
 def test_source_metrics_refresh_even_when_configuration_is_reused(store, agent_record, report):
-    from tests.test_source_metrics import sample
+    from test_source_metrics import sample
 
     report["capabilities"]["source_metrics"] = "1.0.0"
     report["configuration"] = {"supported": True, "generation": "fixed", "writing": False}
