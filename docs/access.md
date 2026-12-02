@@ -77,3 +77,59 @@ permanent AWS access keys into the browser. Cross-account caller access also
 requires the security account's API resource policy to allow the intended caller,
 configured through your existing AWS access process. Client connectors are a
 separate integration step; this service does not configure Vercel/OIDC for you.
+
+## Connect the hosted platform
+
+The Fleet stack can create a role for the hosted platform and store its connection
+bundle in AWS Secrets Manager. This is optional. Leave both parameters blank to
+omit the role and secret.
+
+1. Start a Fleet connection in the hosted platform and copy the platform bootstrap
+   role ARN and the external ID it issues for the connection.
+2. In your Fleet security account and region, provide those two values as the
+   stack's `PlatformBootstrapRoleArn` and `PlatformExternalId` parameters. Use
+   the exact ARN and external ID shown by the platform.
+3. Open the stack output named `PlatformConnectionSecretArn`. Retrieve the secret
+   in Secrets Manager using your AWS identity and paste the JSON into the hosted
+   platform's connection bundle field. Verify the deployment and then sync
+   inventory.
+
+The role lets the specified bootstrap role use `sts:AssumeRole` with the issued
+external ID. The platform bootstrap role also needs permission to assume the
+resulting customer role. The role can invoke `GET /management/observer/v1/status`
+and `GET /management/observer/v1/agents` on this Fleet API and stage. It has no operational or AWS
+infrastructure permissions. Fleet-to-Core authentication is configured separately.
+
+Only the secret ARN appears in the stack outputs. Treat its contents as private
+connection configuration. An authorized operator needs `secretsmanager:GetSecretValue`
+on that ARN to retrieve the JSON. The hosted platform receives the bundle and uses
+its own AWS workload identity to obtain short-lived credentials.
+
+### Add the role and bundle to an installed stack
+
+Export the stack's **original** CloudFormation template as JSON. The merge
+script adds only the platform-connection parameters, rules, condition, resources
+and output to that template:
+
+```sh
+python3 scripts/merge_platform_connection.py \
+  --template current-fleet-template.json \
+  --stage prod \
+  --output fleet-template-with-platform-connection.json
+```
+
+Use the exact existing API stage in place of the example. When the source template
+uses a CloudFormation `Stage` parameter, the new resources reference that same
+parameter. Review an update change set that retains existing parameter values,
+supplies both new parameters, and acknowledges the IAM capabilities required by
+the template. The resource changes should create only the invoke role and the
+Secrets Manager secret.
+
+The default `npm run deploy` workflow packages the optional resources with blank
+CloudFormation defaults. Its Serverless `--param` inputs are build configuration.
+To enable or change the bundle, use a CloudFormation update change set and enter
+the two values as stack parameters. For later upgrades of a connected stack, use a
+reviewed template containing the connection fragment, keep the current values of
+both connection parameters, and confirm CloudFormation will retain the role and
+secret. Supply the external ID through the CloudFormation parameter field so it
+stays out of the source and packaged artifacts.

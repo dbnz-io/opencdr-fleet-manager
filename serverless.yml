@@ -1043,6 +1043,8 @@ functions:
           functionResponseType: ReportBatchItemFailures
 
 resources:
+  Parameters: ${file(./infra/platform-connection.json):Parameters}
+  Rules: ${file(./infra/platform-connection.json):Rules}
   extensions:
     DetectionScheduleEventsRuleSchedule1:
       Properties:
@@ -1053,11 +1055,14 @@ resources:
         ScheduleExpression:
           Fn::If: [PollEveryMinute, 'rate(1 minute)', 'rate(${param:pollIntervalMinutes} minutes)']
   Conditions:
+    PlatformConnectionEnabled: ${file(./infra/platform-connection.json):Conditions.PlatformConnectionEnabled}
     HasPinnedDetectionBucket: !Not [!Equals ['${param:detectionEvidenceBucketName}', '']]
     DetectionPollEveryMinute: !Equals ['${param:detectionPollIntervalMinutes}', '1']
     Hardened: !Equals ['${param:securityProfile}', hardened]
     PollEveryMinute: !Equals ['${param:pollIntervalMinutes}', '1']
   Resources:
+    PlatformConnectionInvokeRole: ${file(./infra/platform-connection.json):Resources.PlatformConnectionInvokeRole}
+    PlatformConnectionSecret: ${file(./infra/platform-connection.json):Resources.PlatformConnectionSecret}
     LibraryTable:
       Type: AWS::DynamoDB::Table
       DeletionPolicy: Retain
@@ -1365,6 +1370,7 @@ resources:
         ComparisonOperator: GreaterThanThreshold
         TreatMissingData: notBreaching
   Outputs:
+    PlatformConnectionSecretArn: ${file(./infra/platform-connection.json):Outputs.PlatformConnectionSecretArn}
     LibraryTableName:
       Value: !Ref LibraryTable
     LibraryBucketName:
