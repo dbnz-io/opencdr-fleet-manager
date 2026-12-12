@@ -11,6 +11,21 @@ info:
 security:
 - awsSigV4: []
 paths:
+  /management/observer/v1/deployments/stackset:
+    get:
+      summary: Read the customer-published StackSet deployment report
+      description: Returns the report for this exact Fleet deployment from its configured S3 object.
+        The report is evidence from the customer's GitOps or CLI workflow. Drift checks and StackSet
+        operations are run by the customer's AWS workflow. See docs/access.md.
+      responses:
+        '200':
+          description: Fleet deployment identity and a bounded opencdr.stackset-inventory/v1 report
+        '400':
+          description: Invalid query or request body
+        '403':
+          description: Exact IAM observer invocation required
+        '503':
+          description: Report missing, unreadable, or invalid
   /v1/library/{proxy}:
     parameters:
     - name: proxy
@@ -786,6 +801,65 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /v1/configuration/inventory:
+    get:
+      summary: Read a bounded page of currently authorized agent registrations
+      description: Requires authorized_agent_inventory 1.0.0 and current delegated read authority. Reads only granted agent keys. No global scan or write is performed. Eligibility is not response or deployment authority. See docs/authorized-agent-inventory.md.
+      parameters:
+      - name: kind
+        in: query
+        required: true
+        schema: {type: string, enum: [agents]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 25, default: 20}
+      - name: cursor
+        in: query
+        schema: {type: string}
+      responses:
+        '200':
+          description: An authorized per-page observation, not an atomic global snapshot. Preserve evidence generation and expiry.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Invalid filters or cursor.}
+        '403': {description: Current delegated read authority denied.}
+        '409': {description: Scope, registration, evidence generation, or cursor changed.}
+        '503': {description: Incomplete or unavailable evidence. Never an empty success.}
+  /v1/rollouts/preflight:
+    post:
+      summary: Read bounded authoritative Core approval and registration evidence
+      description: Capability reviewed_rollout_preflight 1.0.0. Operator-or-higher transport with owner-local read/review grants. No writes, queues, or activation. Reads at most eight Core approvals through existing observer access. Complete proof expires within 60 seconds and does not itself authorize planning.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [targets]
+              properties:
+                targets:
+                  type: array
+                  minItems: 1
+                  maxItems: 8
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [agent_id, approval_id, expected_rev]
+                    properties:
+                      agent_id: {type: string}
+                      approval_id: {type: string, pattern: '^[a-f0-9]{32}$'}
+                      expected_rev: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Complete report-only proof. Full response, including deployment, is supplied unchanged in plan.preflight. See docs/rollout-preflight.md for exact checksum and fields.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '403': {description: Live owner or Core read authority denied.}
+        '409': {description: Approval or registration changed, expired, or unsupported.}
+        '503': {description: Core evidence unavailable. No partial proof is returned.}
   /v1/rollouts/plan:
     post:
       summary: Freeze up to 100 explicit member approval targets
@@ -836,6 +910,12 @@ paths:
                       expected_rev:
                         type: integer
                         minimum: 1
+                preflight:
+                  type: array
+                  minItems: 1
+                  maxItems: 13
+                  description: Complete unchanged preflight responses covering the exact target union; the owner re-reads current evidence and rechecks expiry before freezing. Required by capability-aware rule bridges.
+                  items: {type: object, additionalProperties: true}
                 request_id:
                   type: string
                   pattern: ^[a-f0-9]{32}$
@@ -2414,6 +2494,8 @@ paths:
                 - next_after
                 - page_count
                 additionalProperties: false
+        '400':
+          description: Invalid library parameters or rule tags
         '403':
           description: IAM management tier not permitted
         '404':
@@ -2436,9 +2518,23 @@ paths:
           default: 20
       - name: after
         in: query
-        description: Use next_after unchanged. Numeric for versions/history; otherwise a 32-hex ID.
+        description: Use next_after unchanged with the same filters, even after an empty page.
         schema:
           type: string
+      - name: tags
+        in: query
+        description: URL-encoded JSON object of rule tag arrays. Matches any label within each
+          requested category and requires a match in every requested category. Uses the latest
+          authored rule version.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleTags'
+      - name: untagged
+        in: query
+        description: Set to true to find rules without tags. Cannot be combined with nonempty tags.
+        schema:
+          type: boolean
       security:
       - awsSigV4: []
     post:
@@ -6957,6 +7053,37 @@ components:
         - source_revision
         - source_sha256
         additionalProperties: false
+    RuleTags:
+      type: object
+      properties:
+        cloud:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 64
+            pattern: ^[a-z0-9][a-z0-9-]*$
+        service:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 64
+            pattern: ^[a-z0-9][a-z0-9-]*$
+        tactic:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            pattern: ^TA[0-9]{4}$
+        other:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+      additionalProperties: false
     LibraryItem:
       type: object
       properties:
@@ -6993,6 +7120,8 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        tags:
+          $ref: '#/components/schemas/RuleTags'
         archived:
           type: boolean
         updated_at:
@@ -7035,6 +7164,8 @@ components:
           type: integer
           minimum: 1
           maximum: 9007199254740991
+        tags:
+          $ref: '#/components/schemas/RuleTags'
         dependencies:
           type: array
           maxItems: 20

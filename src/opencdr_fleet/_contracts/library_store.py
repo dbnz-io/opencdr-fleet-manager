@@ -19,10 +19,15 @@ from .library_contract import (
     runtime_id,
 )
 from .library_quality import LibraryQuality
+from .rule_tag_support import rule_tags
 
 
 def view(row):
-    return {key: value for key, value in row.items() if key not in {"pk", "sk", "artifact_key"}}
+    return {
+        key: value
+        for key, value in row.items()
+        if key not in {"pk", "sk", "artifact_key", "rule_tag_projection"}
+    }
 
 
 class Library(LibraryQuality, Cases):
@@ -358,6 +363,12 @@ class Library(LibraryQuality, Cases):
             "updated_at": row["created_at"],
             "updated_by": self.actor,
         }
+        if head["kind"] != "list":
+            updated["rule_tag_projection"] = 1
+            if "tags" in payload:
+                row["tags"] = updated["tags"] = payload["tags"]
+            else:
+                updated.pop("tags", None)
         self.put_artifact(key, artifact)
         return self.commit(
             operation,
@@ -381,8 +392,15 @@ class Library(LibraryQuality, Cases):
         )
 
     def listing(self, partition, query, *, numeric=False):
-        if set(query) - {"after", "limit"}:
+        allowed = {"after", "limit", "tags", "untagged"} if partition == "ITEM" else {"after", "limit"}
+        if set(query) - allowed:
             raise LibraryError("invalid_library_query")
+        try:
+            tags, untagged = rule_tags.parse_rule_tag_selection(
+                query.get("tags"), query.get("untagged")
+            )
+        except (ValueError, TypeError):
+            raise LibraryError("invalid_library_rule_tags") from None
         limit = int(query.get("limit", "20"))
         if not 1 <= limit <= 50:
             raise LibraryError("invalid_library_limit")
@@ -406,7 +424,30 @@ class Library(LibraryQuality, Cases):
         cursor = rows[-1]["sk"] if rows and response.get("LastEvaluatedKey") else None
         if numeric and cursor:
             cursor = str(int(cursor))
+        if tags or untagged:
+            selected = []
+            for row in rows:
+                if row["kind"] == "list":
+                    continue
+                candidate = self.item_tag_projection(row)
+                if candidate is not None and rule_tags.rule_matches_tag_filter(
+                    candidate, tags, untagged=untagged
+                ):
+                    selected.append(candidate)
+            rows = selected
         return {"items": [view(row) for row in rows], "next_after": cursor, "page_count": len(rows)}
+
+    def item_tag_projection(self, row):
+        if row.get("rule_tag_projection") or not row["latest_version"]:
+            return row
+        # Existing artifacts may contain raw tags from before the searchable projection.
+        version = self.version(row["content_id"], int(row["latest_version"]))
+        document = self.artifact(version)["document"]
+        try:
+            tags = rule_tags.normalize_rule_tags(document.get("tags", {}))
+        except ValueError:
+            return None
+        return {**row, "tags": tags}
 
     def freeze(self, body):
         command(body, {"title", "description", "items"})

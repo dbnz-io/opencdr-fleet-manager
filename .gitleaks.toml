@@ -11,7 +11,8 @@ targetRules = ["generic-api-key"]
 paths = [ '''(?:^|/)src/opencdr_fleet/_contracts/contracts\-pin\.json$''' ]
 regexes = [
   '''^\s*"approval_api_sha256": "62eba5d13aabd3428b39d268f9a522fae86273a9490a767d0ddfa8cfde67e937",?\s*$''',
-  '''^\s*"case_api_sha256": "a0c77ec07d3cef02cb49d50fb54216439dd9422d54a7eba3cba41b61123fe626",?\s*$''',
+  '''^\s*"case_api_sha256": "079adc99e77a26e0f84a1b2917d9c435bf5877024fb09757692a34c165ef7809",?\s*$''',
   '''^\s*"library_api_sha256": "d081170f3a6a2b9d634cdfe5aa2def1ce82a247d33bbf24525fb94e791988a62",?\s*$''',
+  '''^\s*"library_api_sha256": "5fb78cfed24617914baed462fe2875c31a1977e85acaefbfc7d4b782906681c2",?\s*$''',
   '''^\s*"routing_api_sha256": "ce89f2cc241076197517bd28bb261626170549ffd8d074c61c701e4eb59ce2c5",?\s*$''',
 ]

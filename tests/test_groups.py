@@ -9,6 +9,7 @@ from test_reviewed_rollouts import reviewed as reviewed_fixture
 from test_reviewed_rollouts import rollout as rollout_fixture
 
 from opencdr_fleet import api, approvals
+from opencdr_fleet._contracts.approval_contract import ApprovalError
 from opencdr_fleet.groups import Groups
 from opencdr_fleet.models import FleetError
 
@@ -207,3 +208,42 @@ def test_group_listing_rechecks_one_authority_epoch(group_http, monkeypatch):
     monkeypatch.setattr(groups, "visible", revoke_after_visible)
     with pytest.raises(Exception, match="authority_changed"):
         groups.listing({})
+
+
+def test_read_only_review_grant_can_inspect_group_but_cannot_prepare_change(group_http):
+    call, manager, service, names = group_http
+    approval, _ = configure(group_http)
+    service().dispatch(
+        "PUT",
+        "/review-grants/" + A,
+        cmd(
+            400,
+            expected_rev=2,
+            grant={
+                "enabled": True,
+                "expires_at": int(time.time()) + 3600,
+                "permissions": ["read"],
+                "operations": ["configuration.write", "package.apply"],
+                "target_ids": names,
+            },
+        ),
+        {},
+    )
+    code, result = call("GET", "/v1/groups/canary")
+    assert code == 200 and result["group"]["group_id"] == "canary"
+    assert call("GET", "/reviews/" + approval)[0] == 200
+    groups = Groups(manager.store, service().reviews)
+    with pytest.raises(ApprovalError):
+        groups.prepare(
+            {
+                "kind": "group.configure",
+                "group_id": "canary",
+                "expected_rev": 1,
+                "group": {
+                    "title": "changed",
+                    "kind": "ring",
+                    "enabled": True,
+                    "agent_ids": names[:2],
+                },
+            }
+        )

@@ -86,6 +86,16 @@ class Access:
 
 
 def dispatch(cases, method, path, body, query):
+    effect = re.fullmatch(r"/cases/([a-f0-9]{32})/provider-effects(?:/([a-f0-9]{32}))?", path)
+    if effect:
+        from .provider_effects import ProviderEffects
+
+        service = ProviderEffects(cases)
+        if not query and method == "POST" and not effect[2]:
+            return service.create(effect[1], body)
+        if not query and method == "GET" and effect[2]:
+            return service.read(effect[1], effect[2])
+        raise CaseError("method_not_allowed", 405)
     extension = re.fullmatch(
         r"/cases/([a-f0-9]{32})/extensions/(indicators|provider-results)", path
     )

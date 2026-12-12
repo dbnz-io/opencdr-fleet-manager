@@ -7,7 +7,9 @@ import json
 from copy import deepcopy
 from typing import Any
 
-from .rule_management import RULE_CONTRACT_VERSION, validate_candidate
+from .rule_management import validate_candidate
+from .rule_schema import SUPPORTED_RULE_CONTRACT_VERSIONS
+from .rule_tags import normalize_rule_tags
 
 OBSERVATION_FIELDS = {
     "rev",
@@ -60,12 +62,13 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
             errors.append(
                 {"code": "missing_field", "path": field, "message": f"{field} is required"}
             )
-    if manifest.get("contract_version") != RULE_CONTRACT_VERSION:
+    contract = manifest.get("contract_version")
+    if contract not in SUPPORTED_RULE_CONTRACT_VERSIONS:
         errors.append(
             {
                 "code": "contract_mismatch",
                 "path": "contract_version",
-                "message": f"contract_version must be {RULE_CONTRACT_VERSION}",
+                "message": f"contract_version must be one of {list(SUPPORTED_RULE_CONTRACT_VERSIONS)}",
             }
         )
     rules = manifest.get("rules")
@@ -104,7 +107,9 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
                 }
             )
             continue
-        result = validate_candidate(rule, available_lists=None)
+        result = validate_candidate(
+            rule, contract_version=contract if isinstance(contract, str) else None
+        )
         errors.extend(
             {**item, "path": f"rules[{index}].{item['path']}"} for item in result["errors"]
         )
@@ -130,6 +135,8 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
 
 def release_payload(rule: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
     payload = deepcopy(rule)
+    if "tags" in payload:
+        payload["tags"] = normalize_rule_tags(payload["tags"])
     payload.update(
         {
             "release_id": manifest["release_id"],
@@ -137,7 +144,7 @@ def release_payload(rule: dict[str, Any], manifest: dict[str, Any]) -> dict[str,
             "contract_version": manifest["contract_version"],
             "content_fingerprint": hashlib.sha256(
                 json.dumps(
-                    canonical(rule), sort_keys=True, separators=(",", ":"), default=str
+                    canonical(payload), sort_keys=True, separators=(",", ":"), default=str
                 ).encode()
             ).hexdigest(),
         }

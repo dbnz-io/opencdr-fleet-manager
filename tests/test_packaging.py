@@ -74,6 +74,7 @@ def test_case_contract_store_and_routes_are_pinned_and_match_core():
         "library_contract",
         "library_store",
         "library_api",
+        "runtime_evidence",
         "library_quality",
         "library_imports",
         "delegation",
@@ -100,8 +101,19 @@ def test_case_contract_store_and_routes_are_pinned_and_match_core():
 
 def test_native_evaluator_sources_match_reviewed_core_pins():
     import hashlib
-    pin = json.loads((ROOT / "src/opencdr_fleet/_contracts/contracts-pin.json").read_text())
-    assert len(pin["evaluator_sources"]) == 12
+
+    from opencdr_fleet._contracts import rule_tag_support
+    from opencdr_fleet._evaluator import rule_tags
+    from opencdr_fleet._evaluator.library_evaluator import MODULES
+
+    contracts = ROOT / "src/opencdr_fleet/_contracts"
+    pin = json.loads((contracts / "contracts-pin.json").read_text())
+    assert (
+        hashlib.sha256((contracts / "rule_tag_support.py").read_bytes()).hexdigest()
+        == pin["rule_tag_support_sha256"]
+    )
+    assert rule_tag_support.rule_tags is rule_tags
+    assert set(pin["evaluator_sources"]) == set(MODULES)
     for name, expected in pin["evaluator_sources"].items():
         source = ROOT / "src/opencdr_fleet/_evaluator" / (name + ".py")
         assert hashlib.sha256(source.read_bytes()).hexdigest() == expected
@@ -112,6 +124,7 @@ def test_native_evaluator_sources_match_reviewed_core_pins():
 
 def test_native_pin_covers_transitive_lazy_relative_imports():
     import ast
+
     pin = json.loads((ROOT / "src/opencdr_fleet/_contracts/contracts-pin.json").read_text())
     names = set(pin["evaluator_sources"])
     for name in names:

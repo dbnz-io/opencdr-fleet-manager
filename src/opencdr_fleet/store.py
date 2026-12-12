@@ -319,6 +319,10 @@ class Store:
             or not item["enabled"]
             or state.get("health") in {"unreachable", "identity_mismatch", "incompatible"}
             or now - int(state.get("status_success_ms", 0)) > threshold,
+            "runtime_stale": not same_revision
+            or not item["enabled"]
+            or state.get("health") != "healthy"
+            or now - int(state.get("runtime_success_ms", 0)) > threshold,
             "configuration_stale": not same_revision
             or not item["enabled"]
             or state.get("configuration_state") != "ready"

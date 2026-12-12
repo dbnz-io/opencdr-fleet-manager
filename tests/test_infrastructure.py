@@ -22,6 +22,30 @@ def intrinsic(loader, suffix, node):
 Loader.add_multi_constructor("!", intrinsic)
 
 
+def test_stackset_evidence_only_allows_observer_to_read_one_same_account_object():
+    template = yaml.load((ROOT / "serverless.yml").read_text(), Loader=Loader)
+    policy = template["resources"]["Resources"]["StackSetEvidenceReadPolicy"]
+    assert policy["Condition"] == "StackSetEvidenceEnabled"
+    assert policy["Properties"]["Roles"] == [{"Ref": "ManagementObserverIamRoleLambdaExecution"}]
+    assert policy["Properties"]["PolicyDocument"]["Statement"] == [
+        {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": {"Sub": "arn:${AWS::Partition}:s3:::${StackSetEvidenceObject}"},
+            "Condition": {"StringEquals": {"s3:ResourceAccount": {"Ref": "AWS::AccountId"}}},
+        }
+    ]
+    functions = template["functions"]
+    assert functions["managementObserver"]["environment"]["STACKSET_EVIDENCE_OBJECT"] == {
+        "Ref": "StackSetEvidenceObject"
+    }
+    assert all(
+        "STACKSET_EVIDENCE_OBJECT" not in config.get("environment", {})
+        for name, config in functions.items()
+        if name != "managementObserver"
+    )
+
+
 def test_every_endpoint_has_iam_and_schedule_uses_configured_interval():
     template = yaml.load((ROOT / "serverless.yml").read_text(), Loader=Loader)
     functions = template["functions"]
@@ -104,7 +128,18 @@ def test_management_roles_cannot_escalate_via_registry_or_other_rollout_queues()
                 keys = statement["Condition"]["ForAllValues:StringLike"]["dynamodb:LeadingKeys"]
                 if statement["Resource"] == {"GetAtt": "CaseTable.Arn"}:
                     assert keys in (
-                        ["CASE", "EXTENSION#*", "AUDIT#*", "REQUEST#*", "LINK#*"],
+                        (
+                            [
+                                "CASE",
+                                "PROVIDER_REQUEST#*",
+                                "EXTENSION#*",
+                                "AUDIT#*",
+                                "REQUEST#*",
+                                "LINK#*",
+                            ]
+                            if access == "responder"
+                            else ["CASE", "EXTENSION#*", "AUDIT#*", "REQUEST#*", "LINK#*"]
+                        ),
                         [
                             "REVIEW#*",
                             "REVIEW_INDEX#*",

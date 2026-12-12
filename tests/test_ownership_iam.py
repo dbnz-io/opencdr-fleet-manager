@@ -29,3 +29,19 @@ def test_fence_reads_and_condition_checks_match_each_touched_native_table(repo):
             assert statement["Effect"] == "Allow"
             checked += 1
     assert checked >= 8
+
+@pytest.mark.parametrize("tier", ["Operator", "Responder", "Administrator"])
+@pytest.mark.parametrize("role", ["management", "rollout"])
+def test_rollout_transactions_can_fence_the_target_table(role, tier):
+    template = Path(__file__).resolve().parents[1] / "serverless.yml"
+    doc = yaml.load(template.read_text(), Loader=Loader)
+    statements = doc["functions"][role + tier]["iamRoleStatements"]
+    matching = [
+        s for s in statements if "RolloutTable" in str(s.get("Resource"))
+        and s.get("Condition", {}).get("ForAllValues:StringEquals", {}).get(
+            "dynamodb:LeadingKeys"
+        ) == ["OWNERSHIP"]
+    ]
+    assert len(matching) == 1
+    assert matching[0]["Effect"] == "Allow"
+    assert set(matching[0]["Action"]) == {"dynamodb:GetItem", "dynamodb:ConditionCheckItem"}

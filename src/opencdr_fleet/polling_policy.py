@@ -22,7 +22,7 @@ def stale_after_seconds():
     return max(180, intervals()[0] * 3, int(os.getenv("STALE_AFTER_SECONDS", "180")))
 
 
-def monthly_requests(full_count, *, generation_supported):
+def monthly_requests(full_count, *, generation_supported, cached_count=1):
     poll, refresh, retention = intervals()
     month = 31 * 86400
     if not generation_supported:
@@ -30,4 +30,6 @@ def monthly_requests(full_count, *, generation_supported):
     # Refresh at the first poll after the configured age, or before cache expiry.
     effective = min(refresh, retention - 3600)
     full_cadence = math.ceil(effective / poll) * poll
-    return math.ceil(month / poll) + max(0, full_count - 1) * math.ceil(month / full_cadence)
+    return cached_count * math.ceil(month / poll) + max(0, full_count - cached_count) * math.ceil(
+        month / full_cadence
+    )

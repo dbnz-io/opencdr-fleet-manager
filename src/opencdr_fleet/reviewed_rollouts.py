@@ -16,7 +16,8 @@ from ._contracts.case_contract import CaseError, identifier
 from ._contracts.case_store import Cases
 from ._contracts.delegation import CURRENT
 from .models import FleetError, agent_id, json_text, now_iso, public_registration
-from .rollouts import access, digest
+from .rollouts import ACCESS, access, digest
+from .rule_compatibility import current_context_contract, review_requires_context
 from .store import wire
 
 
@@ -75,6 +76,213 @@ class ReviewedRollouts:
         reviews.authority.fences()
         reviews.check_access()
 
+    @staticmethod
+    def preflight_targets(request, maximum=8):
+        require(
+            isinstance(request, dict) and set(request) == {"targets"}, "invalid_rollout_preflight"
+        )
+        targets = request["targets"]
+        require(
+            isinstance(targets, list) and 1 <= len(targets) <= maximum,
+            "invalid_preflight_target_count",
+        )
+        for target in targets:
+            require(
+                isinstance(target, dict)
+                and set(target) == {"agent_id", "approval_id", "expected_rev"},
+                "invalid_reviewed_target",
+            )
+            agent_id(target["agent_id"])
+            identifier(target["approval_id"])
+            integer(target["expected_rev"], 1)
+        require(len({t["agent_id"] for t in targets}) == len(targets), "duplicate_rollout_target")
+        return sorted(targets, key=lambda target: target["agent_id"])
+
+    def preflight(self, request):
+        """Read current owner/Core evidence without persisting or dispatching work.
+
+        This observation is not a bearer authorization token. Planning rereads
+        every registration and Core approval before trusting the observation.
+        """
+        targets = self.preflight_targets(request)
+        names = [t["agent_id"] for t in targets]
+        reviewer = self.reviews()
+        reviewer.authority.begin()
+        require(
+            reviewer.visible(
+                {
+                    "plan": {
+                        "operation": "package.apply",
+                        "targets": [{"target_id": name} for name in names],
+                    }
+                }
+            ),
+            "rollout_preflight_not_found",
+            404,
+        )
+        reviewer.check_access()
+        snapshots = {}
+        required = {}
+        for name in names:
+            record = self.store.get_agent(name)
+            require(
+                record.get("enabled")
+                and record.get("allow_writes")
+                and record.get("auth_mode") == "iam",
+                "agent_writes_disabled",
+                403,
+            )
+            required[name] = record.get("write_access", "operator")
+            require(required[name] in ACCESS, "invalid_registration_write_access", 409)
+            snapshots[name] = {
+                "rev": int(record["rev"]),
+                "sha256": digest(public_registration(record)),
+            }
+        meta = {"registrations": snapshots}
+        deadline = time.monotonic() + 20
+
+        def read(target):
+            summary, _ = self.core_review(meta, target, read_only=True, deadline=deadline)
+            summary["required_access"] = max(
+                (
+                    required[target["agent_id"]],
+                    "responder" if summary["response_required"] else "operator",
+                ),
+                key=ACCESS.get,
+            )
+            return summary
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            summaries = list(pool.map(read, targets))
+        # Detect changes during the bounded read, then fence subject/grant epochs.
+        for name in names:
+            self.validate_registration(meta, name)
+        reviewer.authority.fences()
+        reviewer.check_access()
+        issued = int(time.time())
+        expires = min(issued + 60, min(t["expires_at"] for t in summaries) - 5)
+        require(expires > issued, "core_approval_expired", 403)
+        proof = {
+            "schema_version": "1.0.0",
+            "report_only": True,
+            "complete": True,
+            "owner": owner(),
+            "actor": reviewer.actor,
+            "request_sha256": digest({"targets": targets}),
+            "issued_at": issued,
+            "expires_at": expires,
+            "required_access": max((t["required_access"] for t in summaries), key=ACCESS.get),
+            "response_required": any(t["response_required"] for t in summaries),
+            "targets": summaries,
+            "deployment": {
+                "account_id": os.environ["SECURITY_ACCOUNT_ID"],
+                "home_region": os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION")),
+                "stage": os.environ["FLEET_STAGE"],
+            },
+        }
+        return {**proof, "evidence_sha256": digest(proof)}
+
+    def validate_preflights(self, request, reviewer):
+        proofs = request["preflight"]
+        require(
+            isinstance(proofs, list) and 1 <= len(proofs) <= 13, "invalid_rollout_preflight_proofs"
+        )
+        seen = set()
+        selected = {t["agent_id"]: t for t in request["targets"]}
+        for proof in proofs:
+            now = int(time.time())
+            require(
+                isinstance(proof, dict)
+                and set(proof)
+                == {
+                    "schema_version",
+                    "report_only",
+                    "complete",
+                    "owner",
+                    "actor",
+                    "request_sha256",
+                    "issued_at",
+                    "expires_at",
+                    "required_access",
+                    "response_required",
+                    "targets",
+                    "deployment",
+                    "evidence_sha256",
+                },
+                "invalid_rollout_preflight_proof",
+            )
+            unsigned = {k: v for k, v in proof.items() if k != "evidence_sha256"}
+            require(
+                proof["evidence_sha256"] == digest(unsigned)
+                and proof["schema_version"] == "1.0.0"
+                and proof["report_only"] is True
+                and proof["complete"] is True
+                and proof["owner"] == owner()
+                and proof["actor"] == reviewer.actor,
+                "rollout_preflight_binding_changed",
+                409,
+            )
+            require(
+                type(proof["issued_at"]) is int
+                and type(proof["expires_at"]) is int
+                and proof["issued_at"] <= now < proof["expires_at"] <= proof["issued_at"] + 60,
+                "rollout_preflight_expired",
+                409,
+            )
+            require(
+                isinstance(proof["targets"], list) and 1 <= len(proof["targets"]) <= 8,
+                "invalid_preflight_target_count",
+            )
+            targets = []
+            for item in proof["targets"]:
+                require(
+                    isinstance(item, dict)
+                    and item.get("agent_id") in selected
+                    and item["agent_id"] not in seen,
+                    "rollout_preflight_target_mismatch",
+                    409,
+                )
+                seen.add(item["agent_id"])
+                target = selected[item["agent_id"]]
+                require(
+                    item.get("approval_id") == target["approval_id"]
+                    and item.get("approval_rev") == target["expected_rev"],
+                    "rollout_preflight_target_mismatch",
+                    409,
+                )
+                targets.append(target)
+            # A checksum is never source authority: compare against fresh owner reads.
+            current = self.preflight({"targets": targets})
+            require(
+                proof["request_sha256"] == current["request_sha256"]
+                and proof["deployment"] == current["deployment"]
+                and proof["targets"] == current["targets"]
+                and proof["required_access"] == current["required_access"]
+                and proof["response_required"] is current["response_required"],
+                "rollout_preflight_evidence_changed",
+                409,
+            )
+            require(
+                ACCESS[access()] >= ACCESS[current["required_access"]],
+                "fleet_response_authority_required",
+                403,
+            )
+            if current["response_required"]:
+                reviewer.authority_for(
+                    reviewer.actor,
+                    "response",
+                    [t["agent_id"] for t in targets],
+                    operation="package.apply",
+                )
+        require(seen == set(selected), "rollout_preflight_target_mismatch", 409)
+        require(
+            all(proof["expires_at"] > int(time.time()) for proof in proofs),
+            "rollout_preflight_expired",
+            409,
+        )
+        reviewer.authority.fences()
+        reviewer.check_access()
+
     def plan(self, request):
         require(
             isinstance(request, dict)
@@ -82,6 +290,8 @@ class ReviewedRollouts:
             in (
                 {"targets", "request_id", "reason"},
                 {"targets", "request_id", "reason", "allocation"},
+                {"targets", "request_id", "reason", "preflight"},
+                {"targets", "request_id", "reason", "allocation", "preflight"},
             ),
             "reviewed_rollout_requires_exact_targets",
         )
@@ -119,6 +329,8 @@ class ReviewedRollouts:
             snapshots = existing["registrations"]
             meta = existing
         else:
+            if "preflight" in request:
+                self.validate_preflights(request, reviewer)
             allocation, allocation_fences = None, []
             if "allocation" in request:
                 from .desired_allocations import resolve
@@ -170,6 +382,18 @@ class ReviewedRollouts:
                     "rev": int(record["rev"]),
                     "sha256": digest(public_registration(record)),
                 }
+            if "preflight" in request:
+                for proof in request["preflight"]:
+                    for item in proof["targets"]:
+                        require(
+                            snapshots[item["agent_id"]]
+                            == {
+                                "rev": item["registration_rev"],
+                                "sha256": item["registration_sha256"],
+                            },
+                            "rollout_preflight_evidence_changed",
+                            409,
+                        )
             meta = {
                 **key,
                 "schema": "reviewed-rollout/1",
@@ -186,6 +410,12 @@ class ReviewedRollouts:
                 "created_ms": int(time.time() * 1000),
                 "expires_at": int(time.time()) + 7 * 86400,
             }
+            if "preflight" in request:
+                require(
+                    all(proof["expires_at"] > int(time.time()) for proof in request["preflight"]),
+                    "rollout_preflight_expired",
+                    409,
+                )
             try:
                 Cases.transact(
                     reviewer,
@@ -242,10 +472,19 @@ class ReviewedRollouts:
         )
         return record
 
-    def core_review(self, meta, target):
+    def core_review(self, meta, target, *, read_only=False, deadline=None):
         name = target["agent_id"]
         record = self.validate_registration(meta, name)
-        _, client = self.m.prepare_agent(name)
+        if read_only:
+            client = self.m.agent_factory(record, "", None, deadline=deadline)
+            report = client.verify()
+            require(
+                report.get("capabilities", {}).get("reviewed_mutations") == "1.0.0",
+                "reviewed_release_contract_required",
+                409,
+            )
+        else:
+            _, client = self.m.prepare_agent(name)
         code, detail = client.request("GET", "/reviews/" + target["approval_id"])
         require(
             code == 200 and isinstance(detail, dict),
@@ -253,9 +492,16 @@ class ReviewedRollouts:
             503 if code >= 500 else 409,
         )
         row, binding = detail.get("review", {}), detail.get("binding", {})
+        require(
+            isinstance(row, dict) and isinstance(binding, dict),
+            "invalid_core_approval_evidence",
+            502,
+        )
         core_owner = ":".join(record[k] for k in ["account_id", "region", "stage"])
         require(
             row.get("approval_id") == target["approval_id"]
+            and type(row.get("rev")) is int
+            and type(row.get("expires_at")) is int
             and row.get("state") == "approved"
             and row.get("rev") == target["expected_rev"]
             and binding.get("owner") == core_owner
@@ -263,7 +509,7 @@ class ReviewedRollouts:
             "core_approval_binding_changed",
             409,
         )
-        fixed = binding["plan"]
+        fixed = plan(binding.get("plan"))
         require(
             fixed["operation"]
             in {"rule.write", "list.write", "configuration.write", "release.apply", "package.apply"}
@@ -277,6 +523,10 @@ class ReviewedRollouts:
             from .desired_allocations import check_target
 
             check_target(meta["allocation"], binding)
+        try:
+            context = current_context_contract(client) if review_requires_context(binding) else None
+        except FleetError as error:
+            raise CaseError(error.code, error.status) from None
         summary = {
             "agent_id": name,
             "registration_rev": int(record["rev"]),
@@ -289,6 +539,7 @@ class ReviewedRollouts:
             "operation": fixed["operation"],
             "content_sha256": fixed["content_sha256"],
             "response_required": fixed["response_required"],
+            **({"context_rule_contract": context} if context else {}),
         }
         return summary, client
 

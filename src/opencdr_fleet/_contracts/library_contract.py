@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .case_contract import CaseError, identifier, text
+from .rule_tag_support import rule_tags
 
 VERSION = "1.0.0"
 MAX_DOCUMENT_BYTES = 65536
@@ -149,4 +150,9 @@ def document(value, header):
             raise LibraryError("library_document_identity_mismatch")
     elif value.get("rule_id") != header["runtime_id"] or value.get("rule_kind") != header["kind"]:
         raise LibraryError("library_document_identity_mismatch")
+    elif "tags" in value:
+        try:
+            return {**value, "tags": rule_tags.normalize_rule_tags(value["tags"])}
+        except ValueError:
+            raise LibraryError("invalid_library_rule_tags") from None
     return value

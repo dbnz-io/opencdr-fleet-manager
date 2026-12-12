@@ -124,6 +124,9 @@ The complete setup, credential rotation, revision-guarded updates, configuration
 pagination, Core API forwarding and explicit multi-agent calls are documented in
 the [OpenCDR Deploy walkthrough](https://github.com/dbnz-io/opencdr-deploy#deploy-and-operate-fleet-manager).
 IAM/SigV4 still protects every fleet route; see [access.md](docs/access.md).
+For hosted onboarding, the stack can also create a customer-owned, read-only IAM
+role and a connection bundle in Secrets Manager. See
+[connect the hosted platform](docs/access.md#connect-the-hosted-platform).
 The API contract remains [openapi.yml](openapi.yml). Manager responses retain
 per-agent HTTP status, partial results and uncertain outcomes; HTTP 207 alone does
 not prove that every target succeeded.

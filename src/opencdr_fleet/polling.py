@@ -167,6 +167,21 @@ def poll(store, message: dict, agent_factory=Agent) -> str:
                 reuse = int(manifest["expires_at"]) > time.time() + 3600
             except FleetError:
                 reuse = False
+        # Runtime/source observations have their own clock. A reused configuration
+        # snapshot must never refresh old evaluator or source evidence timestamps.
+        runtime = (
+            agent.get("/rules/runtime-status")
+            if report.get("capabilities", {}).get("runtime_rule_verification")
+            else {"supported": False}
+        )
+        if len(json_text(runtime).encode()) > 64_000:
+            raise FleetError("agent_runtime_status_too_large", 502)
+        state.update(
+            runtime=runtime,
+            runtime_verified_at=now_iso(),
+            runtime_success_ms=int(time.time() * 1000),
+            cached_poll_request_count=agent.requests,
+        )
         if reuse:
             state.update(
                 configuration_state="ready",
@@ -175,19 +190,13 @@ def poll(store, message: dict, agent_factory=Agent) -> str:
                 configuration_success_ms=int(time.time() * 1000),
             )
         else:
-            runtime = (
-                agent.get("/rules/runtime-status")
-                if report.get("capabilities", {}).get("runtime_rule_verification")
-                else {"supported": False}
-            )
-            if len(json_text(runtime)) > 64_000:
-                raise FleetError("agent_runtime_status_too_large", 502)
-            state.update(runtime=runtime, runtime_verified_at=now_iso())
             documents = collect(agent, item, inventory=inventory)
             if runtime.get("supported") is not False:
                 after = agent.get("/rules/runtime-status")
                 if runtime.get("generation") != after.get("generation"):
                     raise FleetError("configuration_changed_during_collection", 409)
+                if len(json_text(after).encode()) > 64_000:
+                    raise FleetError("agent_runtime_status_too_large", 502)
                 state["runtime"] = after
             if core_generation is not None:
                 after_report = agent.verify()
@@ -247,6 +256,7 @@ def poll(store, message: dict, agent_factory=Agent) -> str:
             estimate = monthly_requests(
                 int(full_count),
                 generation_supported=state.get("core_configuration_generation") is not None,
+                cached_count=int(state.get("cached_poll_request_count", 1)),
             )
         state["estimated_monthly_poll_requests"] = estimate
         quota = (state.get("report", {}).get("management_api") or {}).get("monthly_quota")

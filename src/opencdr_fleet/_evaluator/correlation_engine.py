@@ -2,14 +2,21 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from .detection_engine import evaluate_condition
-from .detection_lists import referenced_list_versions
+from .detection_engine import (
+    context_evidence_fits,
+    evaluate_condition,
+    evaluate_conditions,
+    rule_evidence_budget_diagnostic,
+)
+from .detection_lists import context_list_identity, referenced_list_versions
 from .response_actions import resolve_response_actions
+from .rule_schema import RULE_CONTRACT_VERSION
 
 # -------------------------------------------------------------------
 # Repository contract (implemented by your infra layer / aws_handler)
@@ -89,10 +96,14 @@ def _evaluate_condition(
     signal: dict[str, Any], cond: dict[str, Any], lists: dict[str, Any] | None = None
 ) -> bool:
     """Use the signal evaluator's operators, list semantics and bounded regex."""
+    return evaluate_condition(signal, _normalized_condition(cond), lists=lists)
+
+
+def _normalized_condition(cond):
     condition = {**cond, "op": (cond.get("op") or "exists").lower()}
     # Preserve the missing-field behavior of the correlation contract.
     condition["field"] = condition.get("field") or ""
-    return evaluate_condition(signal, condition, lists=lists)
+    return condition
 
 
 def _all_conditions_match(
@@ -218,6 +229,8 @@ class CorrelationEngine:
         rules: list[dict[str, Any]],
         now: datetime | None = None,
         lists: dict[str, Any] | None = None,
+        context_lists: dict[str, Any] | None = None,
+        condition_evidence: list[dict] | None = None,
     ) -> list[dict[str, Any]]:
         if (
             new_signal.get("evaluation_mode", "production") != "production"
@@ -226,6 +239,19 @@ class CorrelationEngine:
             return []
         now = now or datetime.now(UTC)
         alerts: list[dict[str, Any]] = []
+
+        def report(rows, signal, outcome):
+            if condition_evidence is not None:
+                condition_evidence.extend(
+                    {
+                        **row,
+                        "rule_id": rule.rule_id,
+                        "rule_revision": raw_rule.get("rev"),
+                        "signal_id": signal.get("detection_id") or signal.get("event_id"),
+                        "rule_outcome": outcome,
+                    }
+                    for row in rows
+                )
 
         for raw_rule in rules:
             rule = parse_correlation_rule(raw_rule)
@@ -246,13 +272,25 @@ class CorrelationEngine:
                 if rule.group_by != "runtime_entity":
                     continue
 
+            conditions = [_normalized_condition(cond) for cond in rule.signal_conditions]
+            trigger_evidence: list[dict] = []
             # Gate 1: does the incoming signal itself match the rule conditions?
-            if not _all_conditions_match(new_signal, rule.signal_conditions, lists):
+            trigger = evaluate_conditions(
+                new_signal,
+                conditions,
+                lists,
+                context_lists=context_lists,
+                condition_evidence=trigger_evidence,
+                array_contract_supported=rule.contract_version == RULE_CONTRACT_VERSION,
+            )
+            if trigger is not True:
+                report(trigger_evidence, new_signal, "unknown" if trigger is None else "no_match")
                 continue
 
             # Determine group value (e.g., actor.user_name)
             group_value = _get_field(new_signal, rule.group_by)
             if group_value is None or (isinstance(group_value, str) and not group_value.strip()):
+                report(trigger_evidence, new_signal, "match")
                 # If you can't group, you can't correlate safely
                 continue
 
@@ -269,16 +307,50 @@ class CorrelationEngine:
             )
 
             # Keep only those that match rule conditions (AND)
-            matched = [
-                s
-                for s in recent
-                if s.get("integration_id") == integration
-                and s.get("evaluation_mode", "production") == "production"
-                and (s.get("provenance") or {}).get("mode") != "analysis"
-                and _all_conditions_match(s, rule.signal_conditions, lists)
-            ]
+            matched = []
+            context_versions = context_list_identity(trigger_evidence, {})
+            unknown_candidate = None
+            unknown_count = 0
+            for signal in recent:
+                if (
+                    signal.get("integration_id") != integration
+                    or signal.get("evaluation_mode", "production") != "production"
+                    or (signal.get("provenance") or {}).get("mode") == "analysis"
+                ):
+                    continue
+                evidence: list[dict] = []
+                outcome = evaluate_conditions(
+                    signal,
+                    conditions,
+                    lists,
+                    context_lists=context_lists,
+                    condition_evidence=evidence,
+                    array_contract_supported=rule.contract_version == RULE_CONTRACT_VERSION,
+                )
+                if outcome is True:
+                    matched.append(signal)
+                    context_versions.update(context_list_identity(evidence, {}))
+                elif outcome is None:
+                    unknown_count += 1
+                    if unknown_candidate is None:
+                        unknown_candidate = (signal, evidence)
 
-            if len(matched) < rule.threshold:
+            enough_matches = len(matched) >= rule.threshold
+            if enough_matches and not context_evidence_fits(trigger_evidence, context_versions):
+                report([rule_evidence_budget_diagnostic()], new_signal, "unknown")
+                continue
+
+            report(trigger_evidence, new_signal, "match")
+            if not enough_matches:
+                if (
+                    condition_evidence is not None
+                    and unknown_candidate is not None
+                    and len(matched) + unknown_count >= rule.threshold
+                ):
+                    signal, evidence = unknown_candidate
+                    report(
+                        (row for row in evidence if row["state"] == "unknown"), signal, "unknown"
+                    )
                 continue
 
             # Build alert
@@ -293,6 +365,8 @@ class CorrelationEngine:
                     group_value=group_value,
                     matched_signals=matched,
                     lists=lists or {},
+                    context_list_versions=context_versions,
+                    condition_evidence=trigger_evidence,
                 )
             )
 
@@ -307,6 +381,8 @@ class CorrelationEngine:
         group_value: str,
         matched_signals: list[dict[str, Any]],
         lists: dict[str, Any],
+        context_list_versions: dict[str, Any] | None = None,
+        condition_evidence: list[dict] | None = None,
     ) -> dict[str, Any]:
         # Key the window from the triggering signal's event time, not processing
         # time. A retry on the other side of an aligned wall-clock boundary must
@@ -315,11 +391,30 @@ class CorrelationEngine:
         bucket = int(
             trigger_time.timestamp() // max(getattr(rule, "time_window_seconds", 300) or 300, 1)
         )
+        list_versions = referenced_list_versions(
+            {"signal_conditions": rule.signal_conditions}, lists, context_evidence=[]
+        )
+        context_versions = {
+            key: {
+                **value,
+                **(
+                    {"legacy_version": list_versions[key]}
+                    if key in list_versions and list_versions[key] != value["version"]
+                    else {}
+                ),
+            }
+            for key, value in (context_list_versions or {}).items()
+        }
         alert_key = _hash_id(
             str(getattr(rule, "rule_id", "") or ""),
             str(getattr(rule, "group_by", "") or ""),
             str(group_value or ""),
             str(bucket),
+            *(
+                [json.dumps(context_versions, sort_keys=True, separators=(",", ":"))]
+                if context_versions
+                else []
+            ),
         )
 
         def _s(d: Any, default: str = "") -> str:
@@ -490,11 +585,13 @@ class CorrelationEngine:
             alert["resolved_response_actions"] = resolve_response_actions(
                 alert, alert["response_actions"]
             )
-        list_versions = referenced_list_versions(
-            {"signal_conditions": rule.signal_conditions}, lists
-        )
+        list_versions.update({key: value["version"] for key, value in context_versions.items()})
         if list_versions:
             alert["list_versions"] = list_versions
+        if context_versions:
+            alert["context_list_versions"] = context_versions
+        if condition_evidence:
+            alert["condition_evidence"] = condition_evidence
         from .execution_policy import apply_execution_policy
 
         return apply_execution_policy(alert)

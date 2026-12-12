@@ -1,0 +1,236 @@
+{
+  "Parameters": {
+    "PlatformBootstrapRoleArn": {
+      "Type": "String",
+      "Default": "",
+      "MaxLength": 2048,
+      "AllowedPattern": "^$|^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+$",
+      "ConstraintDescription": "Use the exact AWS IAM role ARN supplied by the OpenCDR platform."
+    },
+    "PlatformExternalId": {
+      "Type": "String",
+      "Default": "",
+      "MaxLength": 1224,
+      "AllowedPattern": "^$|^[A-Za-z0-9_+=,.@:/-]{2,1224}$",
+      "ConstraintDescription": "Use the external ID issued for this connection by the OpenCDR platform.",
+      "NoEcho": true
+    },
+    "StackSetEvidenceObject": {
+      "Type": "String",
+      "Default": "",
+      "MaxLength": 1024,
+      "AllowedPattern": "^(?:[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/(?:[A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\\.json)?$",
+      "ConstraintDescription": "Leave blank or use the exact bucket/key.json in the Fleet account."
+    }
+  },
+  "Rules": {
+    "PlatformConnectionInputPair": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Or": [
+              {
+                "Fn::And": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "PlatformBootstrapRoleArn"
+                      },
+                      ""
+                    ]
+                  },
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "PlatformExternalId"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              },
+              {
+                "Fn::And": [
+                  {
+                    "Fn::Not": [
+                      {
+                        "Fn::Equals": [
+                          {
+                            "Ref": "PlatformBootstrapRoleArn"
+                          },
+                          ""
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Not": [
+                      {
+                        "Fn::Equals": [
+                          {
+                            "Ref": "PlatformExternalId"
+                          },
+                          ""
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Provide both platform connection parameters or leave both empty."
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "StackSetEvidenceEnabled": {
+      "Fn::Not": [{"Fn::Equals": [{"Ref": "StackSetEvidenceObject"}, ""]}]
+    },
+    "PlatformConnectionEnabled": {
+      "Fn::And": [
+        {
+          "Fn::Not": [
+            {
+              "Fn::Equals": [
+                {
+                  "Ref": "PlatformBootstrapRoleArn"
+                },
+                ""
+              ]
+            }
+          ]
+        },
+        {
+          "Fn::Not": [
+            {
+              "Fn::Equals": [
+                {
+                  "Ref": "PlatformExternalId"
+                },
+                ""
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "PlatformConnectionInvokeRole": {
+      "Type": "AWS::IAM::Role",
+      "Condition": "PlatformConnectionEnabled",
+      "Properties": {
+        "Description": "Allow the OpenCDR platform to verify Fleet, read inventory and retained detections, and read a configured deployment report.",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "PlatformBootstrapRoleArn"
+                }
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "sts:ExternalId": {
+                    "Ref": "PlatformExternalId"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "ReadOpenCDRFleetInventory",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "execute-api:Invoke",
+                  "Resource": [
+                    {
+                      "Fn::Sub": [
+                      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGatewayRestApi}/${Stage}/GET/management/observer/v1/status",
+                        {
+                          "Stage": "${sls:stage}"
+                        }
+                      ]
+                    },
+                    {
+                      "Fn::Sub": [
+                      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGatewayRestApi}/${Stage}/GET/management/observer/v1/agents",
+                        {
+                          "Stage": "${sls:stage}"
+                        }
+                      ]
+                    },
+                    {
+                      "Fn::Sub": [
+                      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGatewayRestApi}/${Stage}/GET/management/observer/v1/detections",
+                        {
+                          "Stage": "${sls:stage}"
+                        }
+                      ]
+                    },
+                    {
+                      "Fn::Sub": [
+                      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGatewayRestApi}/${Stage}/GET/management/observer/v1/detections/detail",
+                        {
+                          "Stage": "${sls:stage}"
+                        }
+                      ]
+                    },
+                    {
+                      "Fn::If": [
+                        "StackSetEvidenceEnabled",
+                        {
+                          "Fn::Sub": [
+                            "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGatewayRestApi}/${Stage}/GET/management/observer/v1/deployments/stackset",
+                            {"Stage": "${sls:stage}"}
+                          ]
+                        },
+                        {"Ref": "AWS::NoValue"}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "PlatformConnectionSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Condition": "PlatformConnectionEnabled",
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Delete",
+      "Properties": {
+        "Description": "OpenCDR hosted platform connection bundle for this Fleet deployment.",
+        "SecretString": {
+          "Fn::Sub": [
+            "{\"version\":1,\"endpoint\":\"https://${ApiGatewayRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}\",\"accountId\":\"${AWS::AccountId}\",\"region\":\"${AWS::Region}\",\"stage\":\"${Stage}\",\"roleArn\":\"${PlatformConnectionInvokeRole.Arn}\",\"externalId\":\"${PlatformExternalId}\"}",
+            {
+              "Stage": "${sls:stage}"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "PlatformConnectionSecretArn": {
+      "Condition": "PlatformConnectionEnabled",
+      "Description": "Secrets Manager ARN of the OpenCDR platform connection bundle.",
+      "Value": {
+        "Ref": "PlatformConnectionSecret"
+      }
+    }
+  }
+}
