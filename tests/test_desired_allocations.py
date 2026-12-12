@@ -6,6 +6,7 @@ from test_groups import group_http as group_http_fixture
 from test_groups import reviewed as reviewed_fixture
 from test_groups import rollout as rollout_fixture
 from test_reviewed_rollouts import A, B, cmd
+from test_rule_compatibility import context_rule
 
 from opencdr_fleet._contracts.library_store import Library
 from opencdr_fleet._evaluator import library_evaluator
@@ -114,6 +115,75 @@ def test_changed_compilation_bytes_cannot_be_allocated(desired):
         "POST", "/reviews", cmd(720, operation=operation, expires_at=int(time.time()) + 1000)
     )
     assert status == 502 and value["code"] == "library_artifact_integrity_failure", value
+
+
+@pytest.mark.parametrize("legacy_contract", ["3.0.0", "3.1.0"])
+def test_native_compiler_preserves_older_manifest_compatibility(desired, legacy_contract):
+    _, library, operation = desired
+    reference = operation["group"]["desired"]
+    release_id, compilation_id = reference["release_id"], reference["compilation_id"]
+    compiled = library.artifact(library.required("COMPILE#" + release_id, compilation_id))
+    assert compiled["rule_manifest"]["contract_version"] == "3.1.0"
+    legacy = {
+        "release_id": "existing-release",
+        "release_version": "1",
+        "contract_version": legacy_contract,
+        "rules": compiled["rule_manifest"]["rules"],
+    }
+    mapping = library.map_legacy_release(
+        release_id,
+        cmd(
+            729,
+            compilation_id=compilation_id,
+            legacy_manifest=legacy,
+            manifest_digest=library_evaluator.manifest_digest(legacy),
+        ),
+    )["record"]
+    assert mapping["verification"] == "content_equivalence"
+
+
+def test_native_compiler_pins_context_list_and_requires_32_for_package(desired):
+    _, library, _ = desired
+    rule = context_rule()
+    protected = {
+        "list_id": "protected-fixture",
+        "matcher": "exact",
+        "value_type": "resource_id",
+        "values": ["resource-fixture"],
+    }
+    references = []
+    for index, (kind, runtime_id, document) in enumerate(
+        [("list", protected["list_id"], protected), ("signal", rule["rule_id"], rule)]
+    ):
+        item = library.create(
+            cmd(730 + 2 * index, kind=kind, runtime_id=runtime_id, title=runtime_id, description="")
+        )["item"]
+        row = library.save_version(
+            item["content_id"],
+            cmd(
+                731 + 2 * index,
+                expected_rev=item["rev"],
+                document=document,
+                dependencies=references,
+                provenance={"kind": "authored"},
+            ),
+        )["version"]
+        references.append({k: row[k] for k in ["content_id", "version", "artifact_sha256"]})
+    release = library.freeze(
+        cmd(734, title="Context fixture", description="", items=[references[-1]])
+    )["release"]
+    release_id = release["release_id"]
+    compilation = library.compile_release(
+        release_id, cmd(735, artifact_sha256=release["artifact_sha256"])
+    )["record"]
+    artifact = library.artifact(
+        library.required("COMPILE#" + release_id, compilation["compilation_id"])
+    )
+    assert artifact["valid"], artifact["errors"]
+    assert artifact["lists"] == [protected]
+    assert artifact["rule_manifest"]["contract_version"] == "3.2.0"
+    assert artifact["rule_manifest"]["rules"] == [rule]
+    assert library_evaluator.validate_manifest(artifact["rule_manifest"])["valid"]
 
 
 def test_allocation_frozen_scope_and_exact_target_content(

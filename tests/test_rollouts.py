@@ -1,7 +1,8 @@
 import time
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
+from test_rule_compatibility import context_manifest, context_schema
 
 from opencdr_fleet.models import FleetError
 from opencdr_fleet.rollouts import Rollouts
@@ -46,6 +47,31 @@ def test_worker_keeps_original_review_and_duplicate_delivery_never_sends_again(r
     assert manager.execute(plan["rollout_id"], "account-a") == "already_claimed"
     client.request.assert_called_once()
     assert manager.status(plan["rollout_id"])["complete"]
+
+
+def test_context_legacy_rollout_rechecks_native_schema_before_apply(rollout):
+    manager, client, _ = rollout
+    manifest = context_manifest()
+    native_plan = {"valid": True, "plan_digest": "context-review"}
+    client.request.side_effect = [(200, context_schema()), (200, native_plan)]
+    reviewed = manager.plan({"agent_ids": ["account-a"], "manifest": manifest})
+    assert client.request.call_args_list == [
+        call("GET", "/rules/schema"),
+        call("POST", "/rule-releases/plan", body=manifest),
+    ]
+    assert reviewed["targets"]["account-a"]["context_rule_contract"] == {
+        "contract_version": "3.2.0",
+        "condition_operator": "array_any_in_list",
+    }
+
+    client.request.reset_mock()
+    client.request.side_effect = [(200, {**context_schema(), "contract_version": "3.1.0"})]
+    identity = reviewed["rollout_id"]
+    assert manager.execute(identity, "account-a") == "not_sent"
+    client.request.assert_called_once_with("GET", "/rules/schema")
+    assert manager.blob(identity, "RESULT#account-a") == {
+        "error_code": "core_rule_context_contract_required"
+    }
 
 
 def test_uncertain_write_is_persisted_and_not_retried(rollout):

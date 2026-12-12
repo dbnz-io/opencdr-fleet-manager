@@ -1,0 +1,13 @@
+# Authorized agent inventory 1.0.0
+
+Fleet advertises `capabilities.authorized_agent_inventory: "1.0.0"` when the owner identity store is configured. Older owners without the capability remain unavailable to this workflow.
+
+Use a genuine delegated `GET /v1/configuration/inventory` operation with query `kind=agents`, optional decimal `limit` (1–25, default 20), and optional opaque `cursor`. This reuses the shared `read` permission for `/configuration/inventory`, the existing management observer proxy and registry GetItem permission. No IAM, shared delegation, Core, registration or runtime writes are added. The endpoint requires current delegated authority even for a direct IAM caller.
+
+The server sorts the at most 100 agent IDs in the current subject grant, consistent-reads only those exact keys, fingerprints that authorized evidence, and then paginates. It never queries or scans the organization-wide registry. A cursor binds owner, human actor, issuer/subject revisions, authorized scope digest, evidence generation, page size and a maximum 60-second expiry. Changing a scoped registration invalidates continuation. A hidden registration does not affect the evidence generation. The selected rows and identity are rechecked before disclosure.
+
+Response fields are `schema_version`, Fleet `owner` string, `actor`, `deployment`, `items`, `next_cursor`, `examined`, `snapshot:false`, `evidence_generation`, `issued_at`, and `expires_at`. Each item contains only `agent_id`, nullable `name`, nullable Core `owner` (`account_id`, `home_region`, `stage`), nullable `registration_rev`, nullable `registration_sha256`, nullable `enabled`, boolean `eligible`, and nullable controlled `unavailable_reason`. The hash uses the same native `digest(public_registration(record))` as rollout preflight; the private registration itself is never returned.
+
+An authorized missing registration remains visible by its granted agent ID with null metadata and `registration_missing`. Unknown legacy revision or owner remains null and ineligible; revision zero is never fabricated. Disabled registrations and registrations without enabled IAM write prerequisites remain visible and ineligible. An unreadable registration makes the page unavailable, not an empty success. `eligible` describes reported registration prerequisites only; it does not establish write permissions, reviewed Core approval, response authorization, or runtime activation. The selection service must preserve generation/expiry and obtain current native rollout preflight before preparing a write.
+
+This is a bounded per-page observation, not an atomic global snapshot. Reads across pages may become stale and require restarting; no automatic write retry is introduced.

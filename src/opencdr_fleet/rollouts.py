@@ -15,6 +15,7 @@ from botocore.exceptions import ClientError
 
 from .agent import Agent
 from .models import FleetError, agent_id, json_text, now_iso
+from .rule_compatibility import current_context_contract, validate_context_manifest
 from .store import wire
 
 ACCESS = {"operator": 1, "responder": 2, "administrator": 3}
@@ -132,9 +133,11 @@ class Rollouts:
             or "expected_plan_digest" in request["manifest"]
         ):
             raise FleetError("rollout_requires_manifest_without_target_specific_digest")
+        context_required = validate_context_manifest(request["manifest"])
 
         def review(name):
             record, client = self.prepare_agent(name)
+            context = current_context_contract(client) if context_required else None
             code, plan = client.request("POST", "/rule-releases/plan", body=request["manifest"])
             if (
                 code != 200
@@ -143,7 +146,11 @@ class Rollouts:
                 or not plan.get("plan_digest")
             ):
                 raise FleetError("agent_release_plan_failed", 409)
-            return name, {"registration_rev": int(record["rev"]), "plan": plan}
+            return name, {
+                "registration_rev": int(record["rev"]),
+                "plan": plan,
+                **({"context_rule_contract": context} if context else {}),
+            }
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             targets = dict(pool.map(review, names))
@@ -404,6 +411,9 @@ class Rollouts:
             target = reviewed["targets"][name]
             if int(record["rev"]) != target["registration_rev"]:
                 raise FleetError("agent_registration_changed_since_review", 409)
+            if validate_context_manifest(reviewed["manifest"]):
+                if current_context_contract(client) != target.get("context_rule_contract"):
+                    raise FleetError("core_rule_context_contract_changed_since_review", 409)
             payload = {
                 **reviewed["manifest"],
                 "expected_plan_digest": target["plan"]["plan_digest"],

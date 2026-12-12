@@ -23,7 +23,7 @@ OPERATIONS = frozenset(
         "response.execute",
     }
 )
-PERMISSIONS = frozenset({"mutate", "approve", "response", "policy_admin", "emergency"})
+PERMISSIONS = frozenset({"read", "mutate", "approve", "response", "policy_admin", "emergency"})
 
 
 class ApprovalError(CaseError):

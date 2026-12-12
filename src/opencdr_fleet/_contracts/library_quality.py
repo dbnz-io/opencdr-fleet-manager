@@ -100,12 +100,27 @@ class LibraryQuality:
                     "skipped": 0,
                 }
                 if dependency_errors
-                else native.evaluate(artifact["document"], events, lists)
+                else native.evaluate(
+                    artifact["document"],
+                    events,
+                    {
+                        r["runtime_id"]: {**a["document"], "version": int(r["version"])}
+                        for r, a in closure.values()
+                        if r["kind"] == "list"
+                    },
+                )
             )
             actual = sorted({m["event_index"] for m in result["matches"]})
-            disposition = (
-                "invalid" if not result["valid"] else ("passed" if actual == expected else "failed")
+            incomplete = any(
+                item.get("rule_outcome") == "unknown"
+                for item in result.get("condition_evidence", [])
             )
+            if not result["valid"]:
+                disposition = "invalid"
+            elif incomplete:
+                disposition = "failed"
+            else:
+                disposition = "passed" if actual == expected else "failed"
         except TimeoutError:
             result, disposition = {"valid": False, "code": "evaluation_budget_exceeded"}, "timeout"
         except (ValueError, TypeError, KeyError, OverflowError):
@@ -190,7 +205,7 @@ class LibraryQuality:
             manifest = {
                 "release_id": release_id,
                 "release_version": release["artifact_sha256"],
-                "contract_version": native.RULE_CONTRACT_VERSION,
+                "contract_version": native.manifest_contract_version(rules),
                 "rules": rules,
                 "removal_policy": "ignore",
             }

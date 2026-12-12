@@ -24,6 +24,26 @@ def handle(store, method, path, body, query, identity):
     try:
         tier = os.getenv("FLEET_MANAGEMENT_ACCESS", "administrator")
         actor = principal(identity)
+        import re
+
+        effect = re.fullmatch(
+            r"/cases/([a-f0-9]{32})/provider-effects/([a-f0-9]{32})/(claim|complete)", path
+        )
+        if effect:
+            from ._contracts.provider_effects import connector
+
+            if tier != "integration" or method != "POST" or query:
+                raise CaseError("dedicated_connector_identity_required", 403)
+            result = connector(
+                store.client,
+                os.environ["CASE_TABLE_NAME"],
+                actor,
+                effect[1],
+                effect[2],
+                effect[3],
+                body,
+            )
+            return 200, result
         if path.startswith("/case-integrations/") or path.endswith("/external-status"):
             from ._contracts.case_integrations import handle as integration
 

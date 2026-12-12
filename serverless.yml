@@ -170,7 +170,7 @@ functions:
         Resource: !GetAtt CaseTable.Arn
         Condition:
           ForAllValues:StringLike:
-            dynamodb:LeadingKeys: ['CASE', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*', 'INTEGRATION', 'INTEGRATION_AUDIT#*', 'INTEGRATION_REQUEST#*']
+            dynamodb:LeadingKeys: ['CASE', 'PROVIDER_REQUEST#*', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*', 'INTEGRATION', 'INTEGRATION_AUDIT#*', 'INTEGRATION_REQUEST#*']
       - Effect: Allow
         Action: dynamodb:DeleteItem
         Resource: !GetAtt CaseTable.Arn
@@ -293,7 +293,7 @@ functions:
         Resource: !GetAtt CaseTable.Arn
         Condition:
           ForAllValues:StringLike:
-            dynamodb:LeadingKeys: ['CASE', 'AUDIT#*', 'REQUEST#*']
+            dynamodb:LeadingKeys: ['CASE', 'AUDIT#*', 'REQUEST#*', 'EFFECT#*']
     events:
       - http: {path: 'management/integration/{proxy+}', method: any, authorizer: aws_iam}
 
@@ -378,7 +378,9 @@ functions:
       - http: {path: 'management/triage/{proxy+}', method: any, authorizer: aws_iam}
   managementObserver:
     handler: opencdr_fleet.handlers.api
-    environment: {FLEET_MANAGEMENT_ACCESS: observer}
+    environment:
+      FLEET_MANAGEMENT_ACCESS: observer
+      STACKSET_EVIDENCE_OBJECT: !Ref StackSetEvidenceObject
     iamRoleStatements:
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
@@ -438,6 +440,13 @@ functions:
       FLEET_MANAGEMENT_ACCESS: operator
       ROLLOUT_QUEUE_URL: !Ref RolloutOperatorQueue
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -568,6 +577,13 @@ functions:
       FLEET_MANAGEMENT_ACCESS: responder
       ROLLOUT_QUEUE_URL: !Ref RolloutResponderQueue
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -639,7 +655,7 @@ functions:
         Resource: !GetAtt CaseTable.Arn
         Condition:
           ForAllValues:StringLike:
-            dynamodb:LeadingKeys: ['CASE', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*']
+            dynamodb:LeadingKeys: ['CASE', 'PROVIDER_REQUEST#*', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*']
       - Effect: Allow
         Action: dynamodb:DeleteItem
         Resource: !GetAtt CaseTable.Arn
@@ -699,6 +715,13 @@ functions:
       FLEET_MANAGEMENT_ACCESS: administrator
       ROLLOUT_QUEUE_URL: !Ref RolloutAdministratorQueue
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -764,7 +787,7 @@ functions:
         Resource: !GetAtt CaseTable.Arn
         Condition:
           ForAllValues:StringLike:
-            dynamodb:LeadingKeys: ['CASE', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*', 'INTEGRATION', 'INTEGRATION_AUDIT#*', 'INTEGRATION_REQUEST#*']
+            dynamodb:LeadingKeys: ['CASE', 'PROVIDER_REQUEST#*', 'EXTENSION#*', 'AUDIT#*', 'REQUEST#*', 'LINK#*', 'INTEGRATION', 'INTEGRATION_AUDIT#*', 'INTEGRATION_REQUEST#*']
       - Effect: Allow
         Action: dynamodb:DeleteItem
         Resource: !GetAtt CaseTable.Arn
@@ -920,6 +943,13 @@ functions:
     timeout: 55
     environment: {FLEET_MANAGEMENT_ACCESS: operator}
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -961,6 +991,13 @@ functions:
     timeout: 55
     environment: {FLEET_MANAGEMENT_ACCESS: responder}
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -1003,6 +1040,13 @@ functions:
     timeout: 55
     environment: {FLEET_MANAGEMENT_ACCESS: administrator}
     iamRoleStatements:
+      # Atomic rollout writes verify the ownership sentinel without modifying it.
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RolloutTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
         Resource: !GetAtt CaseTable.Arn
@@ -1043,6 +1087,8 @@ functions:
           functionResponseType: ReportBatchItemFailures
 
 resources:
+  Parameters: ${file(./infra/platform-connection.json):Parameters}
+  Rules: ${file(./infra/platform-connection.json):Rules}
   extensions:
     DetectionScheduleEventsRuleSchedule1:
       Properties:
@@ -1053,11 +1099,30 @@ resources:
         ScheduleExpression:
           Fn::If: [PollEveryMinute, 'rate(1 minute)', 'rate(${param:pollIntervalMinutes} minutes)']
   Conditions:
+    PlatformConnectionEnabled: ${file(./infra/platform-connection.json):Conditions.PlatformConnectionEnabled}
+    StackSetEvidenceEnabled: ${file(./infra/platform-connection.json):Conditions.StackSetEvidenceEnabled}
     HasPinnedDetectionBucket: !Not [!Equals ['${param:detectionEvidenceBucketName}', '']]
     DetectionPollEveryMinute: !Equals ['${param:detectionPollIntervalMinutes}', '1']
     Hardened: !Equals ['${param:securityProfile}', hardened]
     PollEveryMinute: !Equals ['${param:pollIntervalMinutes}', '1']
   Resources:
+    PlatformConnectionInvokeRole: ${file(./infra/platform-connection.json):Resources.PlatformConnectionInvokeRole}
+    PlatformConnectionSecret: ${file(./infra/platform-connection.json):Resources.PlatformConnectionSecret}
+    StackSetEvidenceReadPolicy:
+      Type: AWS::IAM::Policy
+      Condition: StackSetEvidenceEnabled
+      Properties:
+        PolicyName: ReadOpenCDRStackSetEvidence
+        Roles: [!Ref ManagementObserverIamRoleLambdaExecution]
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${StackSetEvidenceObject}'
+              Condition:
+                StringEquals:
+                  s3:ResourceAccount: !Ref AWS::AccountId
     LibraryTable:
       Type: AWS::DynamoDB::Table
       DeletionPolicy: Retain
@@ -1365,6 +1430,7 @@ resources:
         ComparisonOperator: GreaterThanThreshold
         TreatMissingData: notBreaching
   Outputs:
+    PlatformConnectionSecretArn: ${file(./infra/platform-connection.json):Outputs.PlatformConnectionSecretArn}
     LibraryTableName:
       Value: !Ref LibraryTable
     LibraryBucketName:

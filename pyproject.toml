@@ -37,7 +37,7 @@ packages = ["src/opencdr_fleet"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-  "/src/opencdr_fleet", "/scripts", "/docs", "/examples", "/tests",
+  "/src/opencdr_fleet", "/scripts", "/docs", "/examples", "/tests", "/infra",
   "/LICENSE", "/README.md", "/pyproject.toml", "/requirements.lock",
   "/package.json", "/package-lock.json", "/serverless.yml", "/openapi.yml",
 ]

@@ -94,10 +94,15 @@ def dispatch(library, method, path, body, query):
                 )
             if sub == "versions" and number and not query:
                 row = library.version(content_id, int(number))
-                return {
-                    "version": view(row),
-                    **({"artifact": library.artifact(row)} if artifact else {}),
-                }
+                result = {"version": view(row)}
+                if artifact:
+                    from .runtime_evidence import fingerprint
+
+                    document = library.artifact(row)
+                    result["artifact"] = document
+                    if document.get("kind") in {"signal", "correlation"}:
+                        result["runtime_fingerprint"] = fingerprint(document["document"])
+                return result
         if method == "PUT" and not sub and not query:
             return library.update(content_id, body)
         if method == "POST" and sub == "versions" and not number and not query:

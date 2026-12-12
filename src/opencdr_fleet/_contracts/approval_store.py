@@ -528,7 +528,9 @@ class Reviews(Cases):
             return False
         if fixed["plan"]["operation"] not in value.get("operations", []):
             return False
-        return bool({"mutate", "approve", "policy_admin"} & set(value.get("permissions", [])))
+        return bool(
+            {"read", "mutate", "approve", "policy_admin"} & set(value.get("permissions", []))
+        )
 
     def detail_visible(self, approval_id):
         self.check_access()

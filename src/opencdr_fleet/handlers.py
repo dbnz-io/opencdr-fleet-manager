@@ -64,7 +64,10 @@ def api(event, context):
                 (event.get("httpMethod") == "GET" and path == "/v1/status")
                 or (
                     event.get("httpMethod") == "POST"
-                    and re.fullmatch(r"/v1/cases/[a-f0-9]{32}/external-status", path)
+                    and re.fullmatch(
+                        r"/v1/cases/[a-f0-9]{32}/(?:external-status|provider-effects/[a-f0-9]{32}/(?:claim|complete))",
+                        path,
+                    )
                 )
             ):
                 raise FleetError("connector_report_only", 403)

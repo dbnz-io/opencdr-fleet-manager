@@ -23,6 +23,8 @@ def main():
     source_files = {str(PurePosixPath(*path.parts[1:])) for path in names if len(path.parts) > 1}
     required = {
         "serverless.yml",
+        "infra/platform-connection.json",
+        "scripts/merge_platform_connection.py",
         "requirements.lock",
         "package.json",
         "package-lock.json",

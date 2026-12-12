@@ -14,6 +14,11 @@ from . import __version__
 from .agent import Agent, route
 from .models import FleetError, agent_id, json_text, page_size, public_registration, registration
 from .polling_policy import intervals, stale_after_seconds
+from .rule_compatibility import (
+    current_context_contract,
+    uses_context_rule,
+    validate_context_manifest,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -21,6 +26,14 @@ LOG = logging.getLogger(__name__)
 def forward(agent, method, path, query, body):
     try:
         report = agent.verify()  # Never authorize a write from cached health.
+        release = method == "POST" and path in {"/rule-releases/plan", "/rule-releases/apply"}
+        rule_write = (method == "POST" and path == "/rules") or (
+            method == "PUT" and path.startswith("/rules/")
+        )
+        if (release and validate_context_manifest(body)) or (
+            rule_write and uses_context_rule(body)
+        ):
+            current_context_contract(agent)
     except FleetError as error:
         return {
             "status_code": error.status,
@@ -152,6 +165,14 @@ def dispatch(event, store):
     method, path = event.get("httpMethod", ""), event.get("path", "")
     query = event.get("queryStringParameters") or {}
     params = event.get("pathParameters") or {}
+    if path == "/v1/deployments/stackset":
+        if os.getenv("FLEET_MANAGEMENT_ACCESS") != "observer" or method != "GET":
+            raise FleetError("route_not_found", 404)
+        if query or event.get("multiValueQueryStringParameters") or event.get("body"):
+            raise FleetError("invalid_stackset_report_request")
+        from .stackset_evidence import read_report
+
+        return 200, read_report()
     subscription = re.fullmatch(
         r"/v1/agents/([A-Za-z0-9_-]{1,80})/delivery/([A-Za-z0-9_-]{1,64})(?:/(read|ack))?", path
     )
@@ -357,6 +378,10 @@ def dispatch(event, store):
             }
 
         rollouts = Rollouts(store, authenticated_actor=principal)
+        if path == "/v1/rollouts/preflight" and method == "POST":
+            if os.getenv("FLEET_REVIEW_ENFORCEMENT") != "true":
+                raise FleetError("reviewed_rollout_required", 428)
+            return 200, job_result(ReviewedRollouts(rollouts).preflight(body(event)))
         if path == "/v1/rollouts/plan" and method == "POST":
             return 201, job_result(rollouts.plan(body(event)))
         parts = path.strip("/").split("/")
@@ -384,7 +409,15 @@ def dispatch(event, store):
                 rollouts.status(rollout_id)  # Scope-check before exposing a retained result.
                 return 200, job_result(rollouts.blob(rollout_id, "RESULT#" + agent_id(parts[4])))
         raise FleetError("route_not_found", 404)
+    if method == "GET" and path == "/v1/configuration/inventory":
+        from .agent_inventory import inventory
+
+        return 200, inventory(store, query)
     if method == "GET" and path == "/v1/status":
+        from ._evaluator.rule_schema import (
+            RULE_CONTRACT_VERSION,
+            SUPPORTED_RULE_CONTRACT_VERSIONS,
+        )
         from .detections import installed, policy
 
         poll_seconds, refresh_seconds, _ = intervals()
@@ -400,8 +433,12 @@ def dispatch(event, store):
             "mode": "observed-state-and-explicit-forwarding",
             "capabilities": {
                 "iam_management": True,
+                "rule_contract": RULE_CONTRACT_VERSION,
+                "supported_rule_contract_versions": list(SUPPORTED_RULE_CONTRACT_VERSIONS),
+                "authorized_agent_inventory": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
                 "configuration_flags": "1.0.0",
                 "case_extensions": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
+                "provider_effect_claims": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
                 "case_merge": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,
                 "case_tuning": "1.0.0"
                 if os.getenv("CASE_TABLE_NAME")
@@ -415,6 +452,9 @@ def dispatch(event, store):
                 "routing_scheduler": False,
                 "revision_polling": True,
                 "durable_rollouts": True,
+                "reviewed_rollout_preflight": "1.0.0"
+                if os.getenv("FLEET_REVIEW_ENFORCEMENT") == "true" and os.getenv("CASE_TABLE_NAME")
+                else False,
                 "reviewed_rollouts": "1.0.0"
                 if os.getenv("FLEET_REVIEW_ENFORCEMENT") == "true"
                 else False,
@@ -426,6 +466,9 @@ def dispatch(event, store):
                 if os.getenv("LIBRARY_TABLE_NAME") and os.getenv("LIBRARY_BUCKET")
                 else None,
                 "content_library": "1.0.0"
+                if os.getenv("LIBRARY_TABLE_NAME") and os.getenv("LIBRARY_BUCKET")
+                else False,
+                "library_rule_tags": "1.0.0"
                 if os.getenv("LIBRARY_TABLE_NAME") and os.getenv("LIBRARY_BUCKET")
                 else False,
                 "library_release_snapshots": "1.0.0"

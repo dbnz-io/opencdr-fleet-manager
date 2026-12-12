@@ -5,8 +5,10 @@ from copy import deepcopy
 
 import pytest
 from test_rollouts import rollout as rollout_fixture
+from test_rule_compatibility import context_manifest, context_rule, context_schema
 
 from opencdr_fleet._contracts.approval_api import ReviewAPI
+from opencdr_fleet._contracts.case_contract import CaseError
 from opencdr_fleet.models import FleetError
 from opencdr_fleet.reviewed_rollouts import ReviewedRollouts, owner
 from opencdr_fleet.rollouts import digest
@@ -29,11 +31,14 @@ class Core:
         self.receipts = {}
         self.lose = False
         self.offline = False
+        self.contents = {}
+        self.dependencies = {}
+        self.schemas = {}
 
     def binding(self, name):
         registration = self.manager.store.get_agent(name)
         scope = ":".join(registration[k] for k in ["account_id", "region", "stage"])
-        return {
+        binding = {
             "owner": scope,
             "plan": {
                 "operation": "configuration.write",
@@ -50,6 +55,18 @@ class Core:
                 ],
             },
         }
+        if name in self.contents:
+            operation, content = self.contents[name]
+            dependencies = self.dependencies.get(name, {})
+            binding["plan"].update(
+                {
+                    "operation": operation,
+                    "content_sha256": digest(content),
+                    "dependencies_sha256": digest(dependencies),
+                }
+            )
+            binding["material"] = {"content": content, "dependencies": dependencies}
+        return binding
 
     def agent(self, record, *args, **kwargs):
         parent = self
@@ -66,6 +83,8 @@ class Core:
                     parent.reads.append((name, path))
                     if parent.offline:
                         raise FleetError("offline", 503)
+                    if path == "/rules/schema":
+                        return parent.schemas[name]
                     if path.endswith("/execution"):
                         return 200, {"execution": parent.receipts.get(name)}
                     if path.endswith("/verification"):
@@ -236,6 +255,114 @@ def test_100_targets_prepare_in_bounded_pages_and_worker_preserves_scope(reviewe
     assert len(core.sent) == 100 and {name for name, _ in core.sent} == set(names)
     assert manager.execute(result["rollout_id"], names[0]) == "already_claimed"
     assert manager.status(result["rollout_id"])["complete"]
+
+
+def rule_operation(kind, rule):
+    change = {
+        "resource": "rule",
+        "action": "put",
+        "id": rule["rule_id"],
+        "rule_kind": rule["rule_kind"],
+        "expected_rev": 0,
+        "document": rule,
+    }
+    return kind, {"kind": kind, "changes": [change]}
+
+
+@pytest.mark.parametrize("operation", ["rule.write", "package.apply", "release.apply"])
+def test_managed_rollout_binds_exact_context_schema_and_blocks_a_downgrade(reviewed, operation):
+    manager, _, core, _, names, _ = reviewed
+    name = names[0]
+    core.contents[name] = (
+        (operation, context_manifest())
+        if operation == "release.apply"
+        else rule_operation(operation, context_rule())
+    )
+    core.schemas[name] = 200, context_schema()
+    result, _, _ = authorized(reviewed, [name])
+    identity = result["rollout_id"]
+    target = manager.get(identity, "TARGET#" + name)
+    assert target["prepared"]["context_rule_contract"] == {
+        "contract_version": "3.2.0",
+        "condition_operator": "array_any_in_list",
+    }
+    assert core.reads.count((name, "/rules/schema")) == 1
+    core.schemas[name] = 200, {**context_schema(), "condition_operators": ["in_list"]}
+    assert manager.execute(identity, name) == "blocked"
+    assert core.reads.count((name, "/rules/schema")) == 2 and core.sent == []
+    blocked = manager.get(identity, "TARGET#" + name)
+    assert blocked["error_code"] == "core_rule_context_contract_required"
+    assert blocked["dispatch_attempted"] is False
+
+
+def test_mixed_context_rollout_blocks_review_until_each_target_supports_operator(reviewed):
+    manager, helper, core, _, names, _ = reviewed
+    supported, other = names[:2]
+    for name in (supported, other):
+        core.contents[name] = rule_operation("package.apply", context_rule())
+    core.schemas[supported] = 200, context_schema()
+    core.schemas[other] = 200, {**context_schema(), "contract_version": "3.1.0"}
+    result = manager.plan(
+        cmd(
+            10,
+            targets=[
+                {"agent_id": name, "approval_id": "1" * 32, "expected_rev": 2}
+                for name in (supported, other)
+            ],
+        )
+    )
+    identity = result["rollout_id"]
+    with pytest.raises(CaseError, match="core_rule_context_contract_required"):
+        helper.prepare(identity, {})
+    with pytest.raises(CaseError, match="rollout_not_ready"):
+        helper.proposal({"kind": "rollout.execute", "rollout_id": identity})
+    assert manager.status(identity)["prepared_targets"] == 0 and core.sent == []
+
+    core.schemas[other] = 200, context_schema()
+    authorized(reviewed, [supported, other])
+    core.schemas[other] = 503, {}
+    with pytest.raises(CaseError, match="core_rule_context_contract_unavailable"):
+        manager.execute(identity, other)
+    assert manager.get(identity, "TARGET#" + other)["state"] == "planned"
+    assert manager.execute(identity, supported) == "succeeded"
+    core.schemas[other] = 404, {}
+    assert manager.execute(identity, other) == "blocked"
+    assert [name for name, _ in core.sent] == [supported]
+
+
+@pytest.mark.parametrize("operation", ["list.write", "package.apply"])
+def test_managed_list_change_gates_only_affected_installed_context_rules(reviewed, operation):
+    manager, helper, core, _, names, _ = reviewed
+    affected, unrelated = names[:2]
+    for name, list_id in [(affected, "protected-fixture"), (unrelated, "unrelated-fixture")]:
+        core.dependencies[name] = {"rules": [context_rule(), {"rule_kind": "signal"}]}
+        core.contents[name] = (
+            operation,
+            {
+                "kind": operation,
+                "changes": [
+                    {
+                        "resource": "list",
+                        "id": list_id,
+                        "action": "put",
+                        "expected_rev": 1,
+                        "document": {"list_id": list_id},
+                    }
+                ],
+            },
+        )
+    core.schemas[affected] = 200, context_schema()
+    result, _, _ = authorized(reviewed, [affected, unrelated])
+    identity = result["rollout_id"]
+    assert core.reads.count((affected, "/rules/schema")) == 1
+    assert (unrelated, "/rules/schema") not in core.reads
+    assert helper.status(identity)["state"] == "ready"
+
+    core.schemas[affected] = 200, {"contract_version": "3.1.0", "condition_operators": []}
+    assert manager.execute(identity, affected) == "blocked"
+    assert manager.execute(identity, unrelated) == "succeeded"
+    assert (unrelated, "/rules/schema") not in core.reads
+    assert [name for name, _ in core.sent] == [unrelated]
 
 
 def test_unknown_outcome_is_read_only_reconciled_not_replayed(reviewed):
