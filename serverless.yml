@@ -2,6 +2,9 @@ service: opencdr-fleet-manager
 frameworkVersion: '4.45.0'
 configValidationMode: error
 
+plugins:
+  - ./scripts/platform-connection-rules.js
+
 params:
   default:
     securityAccountId: ${env:SECURITY_ACCOUNT_ID, aws:accountId}
@@ -1088,7 +1091,6 @@ functions:
 
 resources:
   Parameters: ${file(./infra/platform-connection.json):Parameters}
-  Rules: ${file(./infra/platform-connection.json):Rules}
   extensions:
     DetectionScheduleEventsRuleSchedule1:
       Properties:

@@ -1,5 +1,8 @@
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +23,22 @@ def intrinsic(loader, suffix, node):
 
 
 Loader.add_multi_constructor("!", intrinsic)
+
+
+def test_platform_connection_rules_are_installed_during_packaging():
+    template = yaml.load((ROOT / "serverless.yml").read_text(), Loader=Loader)
+    assert template["configValidationMode"] == "error"
+    assert "Rules" not in template["resources"]
+    assert "./scripts/platform-connection-rules.js" in template["plugins"]
+
+
+def test_platform_connection_rules_survive_packaging():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required to exercise the Serverless package hook")
+    subprocess.run(
+        [node, "--test", "tests/test_platform_connection_packaging.js"], cwd=ROOT, check=True
+    )
 
 
 def test_stackset_evidence_only_allows_observer_to_read_one_same_account_object():

@@ -25,6 +25,7 @@ def main():
         "serverless.yml",
         "infra/platform-connection.json",
         "scripts/merge_platform_connection.py",
+        "scripts/platform-connection-rules.js",
         "requirements.lock",
         "package.json",
         "package-lock.json",
