@@ -392,7 +392,9 @@ class Library(LibraryQuality, Cases):
         )
 
     def listing(self, partition, query, *, numeric=False):
-        allowed = {"after", "limit", "tags", "untagged"} if partition == "ITEM" else {"after", "limit"}
+        allowed = (
+            {"after", "limit", "tags", "untagged"} if partition == "ITEM" else {"after", "limit"}
+        )
         if set(query) - allowed:
             raise LibraryError("invalid_library_query")
         try:

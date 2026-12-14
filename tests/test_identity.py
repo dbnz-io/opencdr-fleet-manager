@@ -95,3 +95,23 @@ def test_fleet_entrypoint_binds_human_and_scopes_reads_without_live_fanout(
     assert {v["agent_id"] for v in page["coverage"]["agents"]} == {"a"}
     assert call("GET", "/v1/detections", query={"agent_ids": "b"})[0] == 403
     assert call("POST", "/v1/rollouts", {})[0] == 403
+    # A shared evaluator can recognize the Core review permission without
+    # exposing the unversioned Core-only endpoint through Fleet delegation.
+    admin.update(
+        "subject",
+        actor,
+        {
+            **common,
+            "expected_rev": 1,
+            "request_id": "1" * 32,
+            "issuer": "opencdr-saas",
+            "tenant": "org-a",
+            "subject": "user-a",
+            "permissions": ["read", "triage", "review"],
+            "agent_ids": ["a"],
+            "enabled": True,
+        },
+    )
+    assert call("POST", "/v1/reviews/context-list-scope", {})[0] == 403
+    code, value = call("POST", "/reviews/context-list-scope", {})
+    assert code == 403 and value["code"] == "delegation_entrypoint_forbidden"

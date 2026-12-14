@@ -54,7 +54,9 @@ def normalize_rule_tags(value: Any) -> dict[str, list[str]]:
             elif category == "tactic":
                 label = label.upper()
                 if not _TACTIC.fullmatch(label):
-                    raise ValueError(f"{path} labels must be MITRE ATT&CK tactic IDs such as TA0001")
+                    raise ValueError(
+                        f"{path} labels must be MITRE ATT&CK tactic IDs such as TA0001"
+                    )
             key = label.lower()
             if key not in seen:
                 seen.add(key)

@@ -52,12 +52,18 @@ def fail(code="delegation_forbidden", status=403):
 
 def operation_permission(method, path):
     """An allowlist prevents an assertion from authorizing an async side effect."""
-    # Core-only discovery: classify before Fleet prefix normalization.
+    # Core-only evidence: classify before Fleet prefix normalization.
     if method == "GET" and path == "/rules/schema":
         return "library"
+    if method == "POST" and path == "/reviews/context-list-scope":
+        return "review"
     if path.startswith("/v1/"):
         path = path[3:]
-    if method == "POST" and path in {"/rollouts/preflight", "/reviews/preflight", "/reviews/resources"}:
+    if method == "POST" and path in {
+        "/rollouts/preflight",
+        "/reviews/preflight",
+        "/reviews/resources",
+    }:
         return "review"
     if method == "POST" and re.fullmatch(r"/cases/[a-f0-9]{32}/provider-effects", path):
         return "execute"
