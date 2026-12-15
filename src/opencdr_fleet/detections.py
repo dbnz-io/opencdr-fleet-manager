@@ -186,6 +186,16 @@ class Detections:
             "kind": entry["kind"],
             "payload_sha256": digest,
         }
+        # Only a newly collected, live, eligible signal can start central delivery.
+        # Duplicate collection, handling changes and backfill cannot create this marker.
+        from .notification_delivery import candidate
+
+        if candidate(entry):
+            record.update(
+                notification_registration_rev=item["rev"],
+                notification_registered_at=item["created_at"],
+                notification_received_at=now_iso(),
+            )
         if "handling" in entry:
             record["handling"] = entry["handling"]
         if historical:

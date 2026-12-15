@@ -27,6 +27,11 @@ See [detection collection](docs/detection-collection.md) for cadence, receipt se
 metrics, recovery limits and remaining P1 acceptance. Central detection queries and a read-only web preview are implemented locally;
 historical backfill, ownership migration and live acceptance remain pending.
 
+Set up [central notifications](docs/notifications.md) for new live detections from
+selected agents or all current and future agents. Channels include Slack, Discord,
+email via SNS, Security Hub, Jira Cloud and a public HTTPS webhook. This optional
+0.3.0 development feature starts with no destinations.
+
 ## What is included
 
 - A registry keyed by agent ID, with unique account/region/stage identities,

@@ -59,6 +59,8 @@ provider:
     CACHE_TABLE: !Ref ConfigurationTable
     CREDENTIAL_PREFIX: /opencdr-fleet-manager/${self:provider.stage}/agents
     DETECTION_TABLE: !Ref DetectionTable
+    NOTIFICATION_TABLE: !Ref NotificationTable
+    NOTIFICATION_STACK_ID: !Ref AWS::StackId
     DETECTION_BUCKET: !Ref DetectionBucket
     DETECTION_QUEUE_URL: !Ref DetectionQueue
     DETECTION_POLL_INTERVAL_MINUTES: ${param:detectionPollIntervalMinutes}
@@ -71,6 +73,22 @@ provider:
     ALLOWED_AGENT_HOSTS: ${param:allowedAgentHosts}
 
 custom:
+  notificationRead: &notificationRead
+    Effect: Allow
+    Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+    Resource: !GetAtt NotificationTable.Arn
+  notificationSecrets: &notificationSecrets
+    Effect: Allow
+    Action: ssm:GetParameter
+    Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/opencdr-fleet-manager/${self:provider.stage}/notifications/*'
+  notificationEmail: &notificationEmail
+    Effect: Allow
+    Action: sns:Publish
+    Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:opencdr-*'
+  notificationFindings: &notificationFindings
+    Effect: Allow
+    Action: securityhub:BatchImportFindings
+    Resource: !Sub 'arn:${AWS::Partition}:securityhub:${AWS::Region}:${AWS::AccountId}:product/${AWS::AccountId}/default'
   registryRead: &registryRead
     Effect: Allow
     Action: [dynamodb:GetItem, dynamodb:Query]
@@ -718,6 +736,16 @@ functions:
       FLEET_MANAGEMENT_ACCESS: administrator
       ROLLOUT_QUEUE_URL: !Ref RolloutAdministratorQueue
     iamRoleStatements:
+      - *notificationRead
+      - *notificationSecrets
+      - *notificationEmail
+      - *notificationFindings
+      - Effect: Allow
+        Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+        Resource: !GetAtt NotificationTable.Arn
+      - Effect: Allow
+        Action: [ssm:PutParameter, ssm:DeleteParameter]
+        Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/opencdr-fleet-manager/${self:provider.stage}/notifications/*'
       # Atomic rollout writes verify the ownership sentinel without modifying it.
       - Effect: Allow
         Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
@@ -868,6 +896,37 @@ functions:
           - !Sub 'arn:${AWS::Partition}:execute-api:*:*:*/*/POST/management/triage/delegated'
     events:
       - http: {path: 'management/administrator/{proxy+}', method: any, authorizer: aws_iam}
+  notificationDelivery:
+    handler: opencdr_fleet.notification_delivery.worker
+    timeout: 90
+    environment:
+      NOTIFICATION_STREAM_ARN: !GetAtt DetectionTable.StreamArn
+    iamRoleStatements:
+      - *notificationRead
+      - *notificationSecrets
+      - *notificationEmail
+      - *notificationFindings
+      - Effect: Allow
+        Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+        Resource: !GetAtt NotificationTable.Arn
+        Condition:
+          ForAllValues:StringLike:
+            dynamodb:LeadingKeys: ['ATTEMPT#*', 'LATEST#*']
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt RegistryTable.Arn
+      - Effect: Allow
+        Action: [dynamodb:GetItem]
+        Resource: !GetAtt DetectionTable.Arn
+      - Effect: Allow
+        Action: [dynamodb:GetItem, dynamodb:ConditionCheckItem]
+        Resource: !GetAtt CaseTable.Arn
+        Condition:
+          ForAllValues:StringEquals:
+            dynamodb:LeadingKeys: ['OWNERSHIP']
+      - Effect: Allow
+        Action: [dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:DescribeStream, dynamodb:ListStreams]
+        Resource: !GetAtt DetectionTable.StreamArn
   detectionSchedule:
     handler: opencdr_fleet.handlers.detection_schedule
     timeout: 55
@@ -1199,12 +1258,40 @@ resources:
               Action: 's3:*'
               Resource: [!GetAtt CaseBucket.Arn, !Sub '${CaseBucket.Arn}/*']
               Condition: {Bool: {'aws:SecureTransport': false}}
+    NotificationTable:
+      Type: AWS::DynamoDB::Table
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        TableName: ${self:service}-${self:provider.stage}-notifications
+        BillingMode: PAY_PER_REQUEST
+        SSESpecification: {SSEEnabled: true}
+        PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+        TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+        AttributeDefinitions:
+          - {AttributeName: pk, AttributeType: S}
+          - {AttributeName: sk, AttributeType: S}
+        KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+    NotificationStreamMapping:
+      Type: AWS::Lambda::EventSourceMapping
+      Properties:
+        FunctionName: !GetAtt NotificationDeliveryLambdaFunction.Arn
+        EventSourceArn: !GetAtt DetectionTable.StreamArn
+        Enabled: ${strToBool(${param:detectionPollingEnabled})}
+        StartingPosition: LATEST
+        BatchSize: 1
+        MaximumRetryAttempts: 3
+        MaximumRecordAgeInSeconds: 3600
+        FilterCriteria:
+          Filters:
+            - Pattern: '{"eventName":["INSERT"],"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"DETECTION#"}]}}}}'
     DetectionTable:
       Type: AWS::DynamoDB::Table
       DeletionPolicy: Retain
       UpdateReplacePolicy: Retain
       Properties:
         TableName: ${self:service}-${self:provider.stage}-detections
+        StreamSpecification: {StreamViewType: KEYS_ONLY}
         BillingMode: PAY_PER_REQUEST
         SSESpecification: {SSEEnabled: true}
         PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}

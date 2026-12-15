@@ -11,6 +11,117 @@ info:
 security:
 - awsSigV4: []
 paths:
+  /management/administrator/v1/notifications:
+    get:
+      summary: List Fleet notification scopes and latest receipts
+      description: Direct administrator IAM only. See docs/notifications.md for delivery prerequisites.
+      responses:
+        '200':
+          description: Deployment, version, revision, collection_enabled, owner_review_required, supported, last_change and redacted channels
+        '403':
+          description: Direct administrator access required
+        '409':
+          description: Retained configuration belongs to a different stack
+  /management/administrator/v1/notifications/review:
+    post:
+      summary: Review setup or removal
+      description: Returns approval_id, expiry, revision and owner_review_required. Setup requires agents, severities and config. See docs/notifications.md.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/FleetNotificationRequest'
+              - type: object
+                required: [channel, expected_rev, request_id, action]
+      responses:
+        '200':
+          description: Fleet deployment and request result
+        '400':
+          description: Invalid request or destination
+        '403':
+          description: Direct administrator or owner authorization required
+        '404':
+          description: Unknown channel, review or agent
+        '409':
+          description: Review, collection, deployment, credential or revision conflict
+  /management/administrator/v1/notifications/setup:
+    post:
+      summary: Add or replace one Fleet notification channel
+      description: Submit the same reviewed settings and request_id with approval_id. Returns a saved revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/FleetNotificationRequest'
+              - type: object
+                required: [channel, expected_rev, request_id, agents, severities, config, approval_id]
+      responses:
+        '200':
+          description: Fleet deployment and request result
+        '400':
+          description: Invalid request or destination
+        '403':
+          description: Direct administrator or owner authorization required
+        '404':
+          description: Unknown channel, review or agent
+        '409':
+          description: Review, collection, deployment, credential or revision conflict
+        '428':
+          description: Review identifier required
+  /management/administrator/v1/notifications/remove:
+    post:
+      summary: Remove one Fleet notification channel
+      description: Submit the same reviewed request_id with approval_id. Returns the removed revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/FleetNotificationRequest'
+              - type: object
+                required: [channel, expected_rev, request_id, approval_id]
+      responses:
+        '200':
+          description: Fleet deployment and request result
+        '400':
+          description: Invalid request or destination
+        '403':
+          description: Direct administrator or owner authorization required
+        '404':
+          description: Unknown channel, review or agent
+        '409':
+          description: Review, collection, deployment, credential or revision conflict
+        '428':
+          description: Review identifier required
+  /management/administrator/v1/notifications/test:
+    post:
+      summary: Send a real notification to a configured destination
+      description: Returns an accepted, failed or unknown attempt receipt. Preserve the original request_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/FleetNotificationRequest'
+              - type: object
+                required: [channel, expected_rev, request_id]
+      responses:
+        '200':
+          description: Fleet deployment and request result
+        '400':
+          description: Invalid request or destination
+        '403':
+          description: Direct administrator or owner authorization required
+        '404':
+          description: Unknown channel, review or agent
+        '409':
+          description: Review, collection, deployment, credential or revision conflict
   /management/observer/v1/deployments/stackset:
     get:
       summary: Read the customer-published StackSet deployment report
@@ -5366,6 +5477,50 @@ components:
       name: Authorization
       x-amazon-apigateway-authtype: awsSigv4
   schemas:
+    FleetNotificationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [setup, remove]
+          description: Present only when requesting a review
+        request_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        expected_rev:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        channel:
+          type: string
+          enum: [slack, discord, email, securityhub, jira, webhook]
+        agents:
+          type: array
+          minItems: 1
+          maxItems: 90
+          uniqueItems: true
+          description: Explicit registration IDs or a single wildcard if no owner policy is configured
+          items:
+            type: string
+        severities:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL]
+        config:
+          type: object
+          writeOnly: true
+          description: Channel-specific setup fields from docs/notifications.md. Omit for removal and test.
+          additionalProperties:
+            type: string
+        approval_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: Required only when applying a setup or removal
     Registration:
       type: object
       additionalProperties: false

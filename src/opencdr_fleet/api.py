@@ -165,6 +165,10 @@ def dispatch(event, store):
     method, path = event.get("httpMethod", ""), event.get("path", "")
     query = event.get("queryStringParameters") or {}
     params = event.get("pathParameters") or {}
+    if path == "/v1/notifications" or path.startswith("/v1/notifications/"):
+        from .notifications import handle
+
+        return handle(store, event, body(event))
     if path == "/v1/deployments/stackset":
         if os.getenv("FLEET_MANAGEMENT_ACCESS") != "observer" or method != "GET":
             raise FleetError("route_not_found", 404)
@@ -433,6 +437,7 @@ def dispatch(event, store):
             "mode": "observed-state-and-explicit-forwarding",
             "capabilities": {
                 "iam_management": True,
+                "notifications": "1.0.0" if os.getenv("NOTIFICATION_TABLE") else False,
                 "rule_contract": RULE_CONTRACT_VERSION,
                 "supported_rule_contract_versions": list(SUPPORTED_RULE_CONTRACT_VERSIONS),
                 "authorized_agent_inventory": "1.0.0" if os.getenv("CASE_TABLE_NAME") else False,

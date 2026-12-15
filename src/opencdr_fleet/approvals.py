@@ -39,6 +39,19 @@ def handle(store, method, path, body, query, identity, *, prepare=None):
             prepare=prepare or (lambda operation: trusted_prepare(operation)),
         )
 
+        if (
+            path == "/review-policy"
+            and method == "PUT"
+            and service.direct_admin()
+            and os.getenv("NOTIFICATION_TABLE")
+        ):
+            from .notification_review import ScopeCheckedPolicy
+
+            base = service.reviews
+            service.reviews = ScopeCheckedPolicy(
+                base.client, base.table, base.owner, base.actor, base.authority
+            )
+
         def case_compiler():
             from ._contracts.case_mutations import CaseMutations
             from .routing_owner import service as routing_service
