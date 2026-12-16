@@ -74,7 +74,7 @@ the deployment templates, operator scripts, and locked requirements.
 
 ## Install and manage the service
 
-Follow the [ocdr installation guide](https://github.com/dbnz-io/opencdr-deploy#install-from-source)
+Follow the [ocdr installation guide](https://github.com/opencdr-io/ocdr#install-from-source)
 to install the CLI, then run `ocdr install fleet` for guided setup. For a reviewed
 source build, use the package and deploy commands below. The CLI manages the source
 checkout and build tools.
@@ -125,7 +125,7 @@ maintainer and development workflow.
 
 The complete setup, credential rotation, revision-guarded updates, configuration
 pagination, Core API forwarding and explicit multi-agent calls are documented in
-the [ocdr walkthrough](https://github.com/dbnz-io/opencdr-deploy#deploy-and-operate-fleet-manager).
+the [ocdr walkthrough](https://github.com/opencdr-io/ocdr#deploy-and-operate-fleet-manager).
 IAM/SigV4 still protects every fleet route; see [access.md](docs/access.md).
 For hosted onboarding, the stack can also create a customer-owned, read-only IAM
 role and a connection bundle in Secrets Manager. See
@@ -145,10 +145,10 @@ If rollback removes the stack but leaves its retained DynamoDB tables, preserve
 them and review `ocdr fleet recover` before retrying deployment. The
 local recovery implementation imports retained tables and their paired evidence
 bucket with a saved plan/digest, then keeps both poll schedules paused. See
-Deploy's [storage recovery guide](https://github.com/dbnz-io/opencdr-deploy/blob/main/docs/fleet-storage-recovery.md)
+Deploy's [storage recovery guide](https://github.com/opencdr-io/ocdr/blob/main/docs/fleet-storage-recovery.md)
 in the workspace. An existing failed stack requires review; the tool does not
 delete stacks automatically. Replaced worker principals require the separate
-[reviewed handoff](https://github.com/dbnz-io/opencdr/blob/main/docs/detection-handoffs.md) in this workspace.
+[reviewed handoff](https://github.com/opencdr-io/opencdr/blob/main/docs/detection-handoffs.md) in this workspace.
 PITR/feed replacement and live acceptance remain gates; import completion does
 not imply collection readiness.
 
@@ -231,8 +231,8 @@ The fleet Lambdas must be able to reach those endpoints. Private-network access,
 Core API exposure policies and client workload credentials remain deployment
 choices. No member-account AWS role is assumed during normal fleet operation.
 
-See [architecture](https://github.com/dbnz-io/opencdr-fleet-manager/blob/main/docs/architecture.md), [access](https://github.com/dbnz-io/opencdr-fleet-manager/blob/main/docs/access.md) and
-[acceptance checks](https://github.com/dbnz-io/opencdr-fleet-manager/blob/main/docs/acceptance.md) before connecting production agents.
+See [architecture](https://github.com/opencdr-io/opencdr-fleet-manager/blob/main/docs/architecture.md), [access](https://github.com/opencdr-io/opencdr-fleet-manager/blob/main/docs/access.md) and
+[acceptance checks](https://github.com/opencdr-io/opencdr-fleet-manager/blob/main/docs/acceptance.md) before connecting production agents.
 
 ## Development
 
@@ -258,13 +258,14 @@ GitHub environment. It builds and checks the wheel and source distribution,
 verifies the release tag matches the package version, then publishes those exact
 artifacts. No PyPI API token is stored in GitHub.
 
-For initial setup, add a pending publisher at
+After a repository transfer, update the trusted publisher in the existing
+PyPI project before the next release. For a new project, add a pending publisher at
 [PyPI account publishing](https://pypi.org/manage/account/publishing/):
 
 | Field | Value |
 | --- | --- |
 | PyPI project | `opencdr-fleet-manager` |
-| GitHub owner | `dbnz-io` |
+| GitHub owner | `opencdr-io` |
 | Repository | `opencdr-fleet-manager` |
 | Workflow filename | `publish.yml` |
 | Environment | `pypi` |
@@ -275,10 +276,10 @@ together, wait for validation, and publish a GitHub release named `v<version>`.
 The initial release is `v0.1.0`. Package publication and AWS deployment are
 separate operator actions.
 
-Licensed under the [Mozilla Public License 2.0 (MPL-2.0)](https://github.com/dbnz-io/opencdr-fleet-manager/blob/main/LICENSE).
+Licensed under the [Mozilla Public License 2.0 (MPL-2.0)](https://github.com/opencdr-io/opencdr-fleet-manager/blob/main/LICENSE).
 
 
-Reviewed [feed storage and consumer recovery](https://github.com/dbnz-io/opencdr/blob/main/docs/detection-feed-recovery.md)
+Reviewed [feed storage and consumer recovery](https://github.com/opencdr-io/opencdr/blob/main/docs/detection-feed-recovery.md)
 is implemented locally through Deploy API commands: inspect physical binding,
 review/apply generation rotation, complete retained-source backfill, then queue
 Fleet replay with polling paused. This does not initiate AWS PITR or claim live
@@ -296,7 +297,7 @@ revision checks and stable request IDs. Cases track SIEM work; they do not run
 investigations or change detection handling. Fleet requires explicit principal
 account grants, even for administrators, and never fans out case reads to Core.
 
-Use the [owner deployment/test and KPI guide](https://github.com/dbnz-io/opencdr/blob/main/docs/operational-cases.md) for grants, Deploy commands,
+Use the [owner deployment/test and KPI guide](https://github.com/opencdr-io/opencdr/blob/main/docs/operational-cases.md) for grants, Deploy commands,
 limits, failure scenarios and remaining live/retention/migration gates. This
 candidate is locally tested; it has not been deployed or publicly promoted.
 
@@ -323,5 +324,5 @@ Owner review registry/inbox/decisions and owner-local routing previews are now
 implemented locally. Fleet also negotiates complete saved-profile/binding
 inventory with compatible Core agents. These changes are undeployed and are not
 approval-enforced jobs or automatic case routing. See the coordinated
-[implementation and CLI guide](https://github.com/dbnz-io/opencdr/blob/main/docs/p4-p6-local-implementation-2026-11-11.md)
+[implementation and CLI guide](https://github.com/opencdr-io/opencdr/blob/main/docs/p4-p6-local-implementation-2026-11-11.md)
 for capabilities, limits, evidence and remaining acceptance gates.
