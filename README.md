@@ -145,10 +145,10 @@ If rollback removes the stack but leaves its retained DynamoDB tables, preserve
 them and review `ocdr fleet recover` before retrying deployment. The
 local recovery implementation imports retained tables and their paired evidence
 bucket with a saved plan/digest, then keeps both poll schedules paused. See
-Deploy's [storage recovery guide](https://github.com/opencdr-io/ocdr/blob/main/docs/fleet-storage-recovery.md)
-in the workspace. An existing failed stack requires review; the tool does not
-delete stacks automatically. Replaced worker principals require the separate
-[reviewed handoff](https://github.com/opencdr-io/opencdr/blob/main/docs/detection-handoffs.md) in this workspace.
+the [storage recovery guide](https://github.com/opencdr-io/ocdr/blob/main/docs/fleet-storage-recovery.md).
+Review failed stacks before retrying. The installer does not delete them
+automatically. Replaced worker principals require a separate
+[reviewed handoff](https://github.com/opencdr-io/opencdr/blob/main/docs/detection-handoffs.md).
 PITR/feed replacement and live acceptance remain gates; import completion does
 not imply collection readiness.
 
@@ -314,15 +314,13 @@ disabled synchronization health separately. Reports and active lookup are local.
 `GET /v1/agents/{id}/detections/outcomes` and `/history` are explicit reads from
 one IAM Core advertising outcome history. They are not part of central list
 fanout. Unavailable Core history stays unavailable. Use Deploy or the typed MCP
-reader; the web preview loads observations on demand. The Core deployment and
-assessment supplement is in `opencdr-internal/docs/case-connectors-and-outcomes.md`
-in the coordinated workspace. No native SIEM adapter or live acceptance is claimed.
+reader. The web preview loads observations on demand. For deployment and
+assessment, see [Core case connectors and outcomes](https://github.com/opencdr-io/opencdr/blob/main/docs/case-connectors-and-outcomes.md).
+No native SIEM adapter or live acceptance is claimed.
 
 ### P4–P6 local candidate (2026-11-11)
 
 Owner review registry/inbox/decisions and owner-local routing previews are now
 implemented locally. Fleet also negotiates complete saved-profile/binding
 inventory with compatible Core agents. These changes are undeployed and are not
-approval-enforced jobs or automatic case routing. See the coordinated
-[implementation and CLI guide](https://github.com/opencdr-io/opencdr/blob/main/docs/p4-p6-local-implementation-2026-11-11.md)
-for capabilities, limits, evidence and remaining acceptance gates.
+approval-enforced jobs or automatic case routing.
