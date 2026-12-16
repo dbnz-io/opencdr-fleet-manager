@@ -11,7 +11,7 @@ continuously enforce a desired configuration. Core remains authoritative.
 
 ```mermaid
 flowchart LR
-  Clients[Web / opencdr-deploy / MCP] -->|Multi-account API operations| Fleet[Fleet Manager in security account]
+  Clients[Web / ocdr / MCP] -->|Multi-account API operations| Fleet[Fleet Manager in security account]
   Fleet -->|Core API reads and explicit writes| Agents[Core agents in member accounts]
   Timer[One-minute schedule] --> Queue[Poll queue]
   Queue --> Poll[Read-only poll workers]
@@ -56,9 +56,9 @@ email via SNS, Security Hub, Jira Cloud and a public HTTPS webhook. This optiona
 - Packaging from an explicit runtime allowlist, hashed Python dependencies,
   pinned Serverless tooling, CI and an account-checked deployment script.
 
-This repository implements the service. OpenCDR Deploy provides its installed
-operational CLI, and compatible web/MCP clients use explicit fleet connection
-adapters. Existing direct-Core connections are never silently redirected.
+This repository implements the service. The `ocdr` CLI and compatible web/MCP
+clients use explicit Fleet connection adapters. Existing direct-Core
+connections are never silently redirected.
 Cases, triage, assignments and approvals are not migrated into this first release.
 
 ## Install the Python package
@@ -68,22 +68,20 @@ python -m pip install opencdr-fleet-manager
 python -c "import opencdr_fleet; print(opencdr_fleet.__version__)"
 ```
 
-The PyPI package provides the Python service modules. For AWS deployment and
-operator commands, use the matching source release and the Serverless workflow
-below. The source distribution also includes the deployment templates, operator
-scripts and locked requirements.
+The PyPI package provides the Python service modules. Use the CLI below for
+AWS deployment and operator commands. The Fleet source distribution also includes
+the deployment templates, operator scripts, and locked requirements.
 
 ## Install and manage the service
 
-Use **OpenCDR Deploy 0.7.0+** as the user-facing CLI. It links to this repository
-and manages the source checkout, locked build tools and Serverless deployment for
-you. You can run it from any directory; no manual fleet-manager clone or `scripts/`
-path is needed.
+Follow the [ocdr installation guide](https://github.com/dbnz-io/opencdr-deploy#install-from-source)
+to install the CLI, then run `ocdr install fleet` for guided setup. For a reviewed
+source build, use the package and deploy commands below. The CLI manages the source
+checkout and build tools.
 
 ```bash
-python -m pip install --upgrade 'opencdr-deploy>=0.7.0'
 aws sso login --profile security-admin
-opencdr-deploy fleet deploy security-prod \
+ocdr fleet deploy security-prod \
   --profile security-admin --security-account-id 222222222222 \
   --region us-east-1 --stage prod \
   --package-only --output /tmp/opencdr-fleet-reviewed
@@ -94,8 +92,8 @@ Review `/tmp/opencdr-fleet-reviewed/cloudformation-template-update-stack.json`.
 that exact package and check the live manager:
 
 ```bash
-opencdr-deploy fleet deploy security-prod --artifact /tmp/opencdr-fleet-reviewed
-opencdr-deploy fleet status --fleet security-prod
+ocdr fleet deploy security-prod --artifact /tmp/opencdr-fleet-reviewed
+ocdr fleet status --fleet security-prod
 ```
 
 The CLI saves the API endpoint from CloudFormation outputs. Use `fleet connect`
@@ -108,13 +106,13 @@ Prepare Core trust before registration:
 
 ```bash
 aws sso login --profile member-admin
-opencdr-deploy fleet agents bootstrap --fleet security-prod \
+ocdr fleet agents bootstrap --fleet security-prod \
   --file agent.json --core-profile member-admin
 # Apply the emitted exact role ARNs to Core through its reviewed deployment.
-opencdr-deploy fleet agents register --fleet security-prod --file agent.json
-opencdr-deploy fleet agents list --fleet security-prod
-opencdr-deploy fleet agents show member-prod --fleet security-prod
-opencdr-deploy fleet agents request member-prod GET '/rules?rule_kind=signal' --fleet security-prod
+ocdr fleet agents register --fleet security-prod --file agent.json
+ocdr fleet agents list --fleet security-prod
+ocdr fleet agents show member-prod --fleet security-prod
+ocdr fleet agents request member-prod GET '/rules?rule_kind=signal' --fleet security-prod
 ```
 
 Use the actual `agent_id` from your document in place of `member-prod`. IAM is the
@@ -122,12 +120,12 @@ default: bootstrap creates no keys and emits the Core trust principals after
 verifying both accounts. Start with `allow_writes: false`. See
 [IAM management and rollouts](docs/iam-and-rollouts.md) for role boundaries,
 reviewed releases and explicit legacy migration. Prebuilt deployment artifacts can
-also be installed with `opencdr-deploy release`; source compilation remains a
+also be installed with `ocdr release`; source compilation remains a
 maintainer and development workflow.
 
 The complete setup, credential rotation, revision-guarded updates, configuration
 pagination, Core API forwarding and explicit multi-agent calls are documented in
-the [OpenCDR Deploy walkthrough](https://github.com/dbnz-io/opencdr-deploy#deploy-and-operate-fleet-manager).
+the [ocdr walkthrough](https://github.com/dbnz-io/opencdr-deploy#deploy-and-operate-fleet-manager).
 IAM/SigV4 still protects every fleet route; see [access.md](docs/access.md).
 For hosted onboarding, the stack can also create a customer-owned, read-only IAM
 role and a connection bundle in Secrets Manager. See
@@ -144,7 +142,7 @@ quota starts at 10. Larger fleets can set `--poll-concurrency` after reviewing
 their quota, other workloads and queue backlog. The cap does not reserve capacity.
 
 If rollback removes the stack but leaves its retained DynamoDB tables, preserve
-them and review `opencdr-deploy fleet recover` before retrying deployment. The
+them and review `ocdr fleet recover` before retrying deployment. The
 local recovery implementation imports retained tables and their paired evidence
 bucket with a saved plan/digest, then keeps both poll schedules paused. See
 Deploy's [storage recovery guide](https://github.com/dbnz-io/opencdr-deploy/blob/main/docs/fleet-storage-recovery.md)
@@ -167,7 +165,7 @@ stage guards. These are implementation helpers behind the installed CLI.
 `--package-only` validates packaging without deploying; omit it for deployment.
 Use the installed CLI's `--artifact` workflow when promoting an already reviewed
 package. PyPI's `opencdr-fleet-manager` distribution contains the service Python
-modules; `opencdr-deploy` is the operational console command.
+modules; `ocdr` is the operational CLI.
 
 ## Configuration and operational limits
 
@@ -176,7 +174,7 @@ Health/configuration polling can be set to 1–60 minutes with
 `--full-refresh-minutes`, and must be at least the polling interval. For example:
 
 ```bash
-opencdr-deploy fleet package security-prod \
+ocdr fleet package security-prod \
   --poll-interval-minutes 5 --full-refresh-minutes 60
 ```
 
