@@ -229,3 +229,20 @@ def test_reject_invalid_bindings_and_unbounded_scopes():
             build(manifest, BOOTSTRAP, OBSERVER)
     with pytest.raises(ValueError):
         build({**_manifest(), "sets": []}, BOOTSTRAP, OBSERVER)
+
+
+def test_installer_artifact_uses_existing_observer_only_and_pins_the_report_key():
+    from infra.stackset_reporting import installer_blueprint
+
+    artifact = installer_blueprint()
+    r = artifact["Resources"]
+    assert "ReaderRole" not in r and "Parameters" not in artifact
+    assert r["ReportBucket"]["Properties"]["BucketName"] == "@bucket"
+    rule = r["ReportBucketPolicy"]["Properties"]["PolicyDocument"]["Statement"][-1]
+    assert rule["Principal"] == {"AWS": "@observer"}
+    assert rule["Resource"] == OBJECT and rule["Action"] == "s3:GetObject"
+    assert _grants(r, "CollectorRole")[0]["Resource"] == "@stacksets"
+    assert "Placeholder" not in json.dumps(artifact)
+    collector = r["Collector"]["Properties"]
+    assert "MANIFEST_JSON" not in collector["Environment"]["Variables"]
+    assert collector["Code"]["ZipFile"].count("_OCDR_MANIFEST_JSON") == 1

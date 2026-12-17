@@ -84,8 +84,15 @@ def _configuration(context):
         arn, accounts, region = spec["arn"], spec["accounts"], spec["region"]
         match = STACK_SET.fullmatch(arn)
         if not (
-            spec.keys()
+            spec.keys() - {"stage"}
             == {"arn", "accounts", "region", "version", "release_sha256", "template_sha256"}
+            and (
+                "stage" not in spec
+                or (
+                    _matches(r"[a-z][a-z0-9-]{0,31}", spec["stage"])
+                    and spec["stage"] != owner["stage"]
+                )
+            )
             and match
             and len(arn) <= 256
             and match[1] == function[1]
@@ -276,7 +283,8 @@ def _collect(owner, spec, call_as, context, drift):
     _, region, account, name = STACK_SET.fullmatch(spec["arn"]).groups()
     request = {"CallAs": call_as, "StackSetName": name}
     expected = sorted((a, spec["region"]) for a in spec["accounts"])
-    stage = owner["stage"]
+    # A regional Core stage can differ from the Fleet that owns this report.
+    stage = spec.get("stage", owner["stage"])
     scope = {"expected_count": len(expected), "stage": stage, "management": "cli"}
     manifest = {
         "schema": "opencdr.stackset-targets/v1",

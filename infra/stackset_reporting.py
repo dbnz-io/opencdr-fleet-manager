@@ -44,7 +44,7 @@ def _validate(manifest, bootstrap, observer):
         raise ValueError("Expected distinct bootstrap and Fleet observer role ARNs")
     administrators, targets, arns = set(), set(), []
     for spec in sets:
-        if not isinstance(spec, dict) or spec.keys() != {
+        if not isinstance(spec, dict) or spec.keys() - {"stage"} != {
             "arn",
             "accounts",
             "region",
@@ -53,6 +53,10 @@ def _validate(manifest, bootstrap, observer):
             "template_sha256",
         }:
             raise ValueError("Unexpected StackSet fields")
+        if "stage" in spec and (
+            spec["stage"] == owner["stage"] or not _matches(r"[a-z][a-z0-9-]{0,31}", spec["stage"])
+        ):
+            raise ValueError("Invalid alternate Core stage")
         arn, region = spec["arn"], spec["region"]
         if not (
             _matches(_STACK, arn)
@@ -309,3 +313,62 @@ def build(manifest, bootstrap_arn, observer_arn, drift_enabled=True):
     if len(json.dumps(template).encode()) > 51200:
         raise ValueError("Template exceeds the direct CloudFormation size limit")
     return template
+
+
+def installer_blueprint():
+    """Export the portable CloudFormation artifact included in ocdr wheels.
+
+    The installer supplies the approved StackSets and workspace-specific bucket.
+    An existing same-account observer reads only the object for its workspace.
+    This avoids provisioning another platform credential for each new Fleet.
+    """
+    fixture = {
+        "deployment": {"account_id": "111111111111", "home_region": "us-east-1", "stage": "prod"},
+        "sets": [
+            {
+                "arn": (
+                    "arn:aws:cloudformation:us-east-1:222222222222:stackset/"
+                    "Placeholder:00000000-0000-4000-a000-000000000000"
+                ),
+                "accounts": ["333333333333"],
+                "region": "us-east-1",
+                "version": "0",
+                "release_sha256": "0" * 64,
+                "template_sha256": "0" * 64,
+            }
+        ],
+    }
+    result = build(
+        fixture,
+        "arn:aws:iam::444444444444:role/Bootstrap",
+        "arn:aws:iam::111111111111:role/Observer",
+    )
+    del result["Parameters"]
+    result["Conditions"]["IsFleetHost"]["Fn::And"][0]["Fn::Equals"][1] = "@account"
+    result["Conditions"]["IsFleetHost"]["Fn::And"][1]["Fn::Equals"][1] = "@region"
+    resources = result["Resources"]
+    del resources["ReaderRole"], result["Outputs"]["ReaderRoleArn"]
+    result["Outputs"]["FleetObserverArn"]["Value"] = "@observer"
+    resources["ReportBucket"]["Properties"]["BucketName"] = "@bucket"
+    grants = resources["CollectorRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+    grants[0]["Resource"] = "@stacksets"
+    resources["ReportBucketPolicy"]["Properties"]["PolicyDocument"]["Statement"].append(
+        {
+            "Sid": "WorkspaceReportReader",
+            "Effect": "Allow",
+            "Principal": {"AWS": "@observer"},
+            "Action": "s3:GetObject",
+            "Resource": grants[2]["Resource"],
+        }
+    )
+    env = resources["Collector"]["Properties"]["Environment"]["Variables"]
+    # The installer binds a reviewed constant to the packaged source. A large
+    # organization can exceed Lambda's 4 KiB environment well before 50 sets.
+    del env["MANIFEST_JSON"]
+    env.update(CALL_AS="@caller", DRIFT_ENABLED="@drift")
+    code = resources["Collector"]["Properties"]["Code"]
+    marker = 'os.environ["MANIFEST_JSON"]'
+    if code["ZipFile"].count(marker) != 1 or "from __future__" in code["ZipFile"]:
+        raise ValueError("Unexpected collector configuration")
+    code["ZipFile"] = code["ZipFile"].replace(marker, "_OCDR_MANIFEST_JSON")
+    return result

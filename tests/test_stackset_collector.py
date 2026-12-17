@@ -406,3 +406,30 @@ def test_preserves_publication_budget_when_remaining_time_short(setup, spec):
     assert report["error_code"] == "limit_exceeded"
     assert report["state"] == "partial"
     assert not aws.cfn.mock_calls
+
+
+def test_independent_core_stages_still_belong_to_one_fleet(setup, spec):
+    regional = dict(_binding("B", "444444444444"), region="us-east-2", stage="prod-use2")
+    aws = setup(spec, regional)
+    aws.clients[1].describe_stack_set.return_value["StackSet"]["Parameters"][0].update(
+        ParameterValue="prod-use2"
+    )
+    first, second = _collect(aws)
+    assert first["scope"]["stage"] == "prod"
+    assert second["scope"]["stage"] == "prod-use2"
+    assert second["scope"]["release_version"] == regional["version"]
+    assert second["targets"][0]["region"] == "us-east-2"
+
+
+def test_drift_requires_exact_regional_core_stage(setup, spec):
+    aws = setup(dict(spec, stage="prod-use2"))
+    assert collector.handler(DRIFT, aws.context) == {"drift": ["unconfirmed"]}
+    aws.cfn.detect_stack_set_drift.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["prod", "", None, "prod/foo", "TEST"])
+def test_rejects_redundant_or_invalid_stage_override(setup, spec, stage):
+    aws = setup(dict(spec, stage=stage))
+    with pytest.raises(ValueError):
+        collector.handler({}, aws.context)
+    assert not aws.cfn.mock_calls and not aws.s3.mock_calls
