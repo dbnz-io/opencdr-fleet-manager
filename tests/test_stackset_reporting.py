@@ -141,8 +141,25 @@ def test_inline_lambda_permissions_and_schedules(admin, call_as, drift):
             "Principal": {"Service": "lambda.amazonaws.com"},
         }
     ]
+    delegated_lookup = []
+    if call_as == "DELEGATED_ADMIN":
+        # StackSets checks the calling account's delegation through Organizations.
+        # This list operation has no resource ARN. Reject direct caller requests.
+        principal = "member.org.stacksets.cloudformation.amazonaws.com"
+        delegated_lookup.append(
+            {
+                "Effect": "Allow",
+                "Action": "organizations:ListDelegatedAdministrators",
+                "Resource": "*",
+                "Condition": {
+                    "StringEquals": {"aws:CalledViaLast": "cloudformation.amazonaws.com"},
+                    "StringEqualsIfExists": {"organizations:ServicePrincipal": principal},
+                },
+            }
+        )
     assert _grants(resources, "CollectorRole") == [
         {"Effect": "Allow", "Action": actions, "Resource": [s["arn"] for s in manifest["sets"]]},
+        *delegated_lookup,
         {"Effect": "Allow", "Action": "s3:PutObject", "Resource": OBJECT},
         {
             "Effect": "Allow",
